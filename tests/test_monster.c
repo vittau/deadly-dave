@@ -222,7 +222,12 @@ int test_monster() {
         for (idx = 0; idx < (sizeof(blockz) / sizeof(blockz[0])); idx++) {
             blockz[idx].tick(&blockz[idx]);
         }
-        mtt->tick(mtt, 0);
+        {
+            /* Dave at the left edge of a 320 pixel screen that starts at 0. */
+            monster_world_t world = { 0, 1, 0, 320 };
+
+            mtt->tick(mtt, &world);
+        }
 
 
         // Refresh screen

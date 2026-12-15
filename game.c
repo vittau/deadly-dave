@@ -2001,9 +2001,16 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
 
     /* NO ENEMIES freezes the monsters and their plasma where they are, unseen. */
     if (g_assist != ASSIST_NO_ENEMIES) {
+        monster_world_t world;
+
+        world.dave_x = game->dave->tile->x;
+        world.dave_alive = !game->dave->on_fire &&
+            game->dave->state != DAVE_STATE_BURNING && game->dave->state != DAVE_STATE_DEAD;
+        world.view_x = game_view_x(game);
+        world.view_width = display_width();
         for (int i = 0; i < MAX_MONSTERS; i++) {
             if (game->monsters[i] != NULL) {
-                game->monsters[i]->tick(game->monsters[i], game->dave->tile->x);
+                game->monsters[i]->tick(game->monsters[i], &world);
             }
         }
     }
@@ -2249,6 +2256,80 @@ static int game_warp(game_context_t *game, tile_t *map, keys_state_t *keys) {
 }
 
 /*
+ * The original's monster table (UNPACKED_DAVE.EXE at 0x25b66, 80 bytes a level:
+ * enabled, x, y, path offset and calmness, four of each) holds how calm each
+ * monster is, which the .ddt files do not carry. Only the x and the calmness
+ * are kept, by level; a monster loaded from a .ddt takes the calmness of the
+ * entry nearest its x.
+ */
+typedef struct monster_calmness_struct {
+    int x;
+    int calmness;
+} monster_calmness_t;
+
+#define MONSTER_TABLE_SLOTS 4
+static const monster_calmness_t g_monster_calmness[TOTAL_LEVELS][MONSTER_TABLE_SLOTS] = {
+    { {0, 0} },                                              /* level 1  */
+    { {0, 0} },                                              /* level 2  */
+    { {951, 20}, {711, 20} },                                /* level 3  */
+    { {515, 1} },                                            /* level 4  */
+    { {240, 10}, {520, 10}, {788, 10}, {1472, 10} },         /* level 5  */
+    { {158, 10}, {457, 10}, {694, 10}, {662, 10} },          /* level 6  */
+    { {76, 25}, {259, 8}, {743, 8}, {855, 1} },              /* level 7  */
+    { {846, 5}, {1136, 2}, {1350, 2} },                      /* level 8  */
+    { {563, 20}, {709, 10}, {788, 5}, {1102, 10} },          /* level 9  */
+    { {709, 20}, {1040, 20}, {1323, 10}, {819, 10} }         /* level 10 */
+};
+/* A table entry this far from a monster is some other monster's. */
+#define MONSTER_CALMNESS_REACH 48
+
+/*
+ * A warp zone is the other half of another level's chunk, and the original
+ * keeps that level's monsters in it (level 8's warp is in level 6's chunk,
+ * level 9's in level 7's), so it reads that level's row of the table.
+ */
+static int game_monster_table_level(game_context_t *game) {
+    if (game->level_secret_state == SECRET_LEVEL_ENTER) {
+        switch (game->level) {
+        case 5: return 2;
+        case 8: return 6;
+        case 9: return 7;
+        case 10: return 1;
+        default: break;
+        }
+    }
+    return (int)game->level;
+}
+
+static void game_assign_monster_calmness(game_context_t *game) {
+    int level = game_monster_table_level(game);
+
+    if (level < 1 || level > TOTAL_LEVELS) {
+        return;
+    }
+    for (int i = 0; i < MAX_MONSTERS; i++) {
+        monster_t *monster = game->monsters[i];
+        int best = -1;
+        int best_distance = MONSTER_CALMNESS_REACH + 1;
+
+        if (monster == NULL) {
+            continue;
+        }
+        for (int slot = 0; slot < MONSTER_TABLE_SLOTS; slot++) {
+            const monster_calmness_t *entry = &g_monster_calmness[level - 1][slot];
+            int distance = abs(entry->x - monster->tile->x);
+
+            if (entry->calmness > 0 && distance < best_distance) {
+                best = slot;
+                best_distance = distance;
+            }
+        }
+        monster_set_calmness(monster, best >= 0 ?
+            g_monster_calmness[level - 1][best].calmness : MONSTER_DEFAULT_CALMNESS);
+    }
+}
+
+/*
  * Reads a .ddt into map, spawning Dave and the monsters it names. Returns 0 on
  * success and a negative code on failure (missing file, short read, malformed
  * tag), so the caller can shut down instead of the process exiting from here.
@@ -2383,6 +2464,7 @@ static int game_level_load(game_context_t *game, tile_t *map, char *file) {
 
     game->level_columns = (cur_col > 0 && cur_col <= TILEMAP_WIDTH) ? (uint64_t)cur_col : TILEMAP_WIDTH;
     game->view_columns = game->level_columns;
+    game_assign_monster_calmness(game);
 
     return 0;
 }

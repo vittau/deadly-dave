@@ -89,7 +89,6 @@ monster_t* monster_create_green_disk(int x, int y) {
 
     memcpy(monster->route, green_disk_path, sizeof(green_disk_path));
     monster->route_sz = (sizeof(green_disk_path)/sizeof(int));
-    monster->fire_rate = 50;
 
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_GREEN_DISK1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_GREEN_DISK1;
@@ -112,7 +111,6 @@ monster_t* monster_create_silver_disk(int x, int y) {
 
     memcpy(monster->route, silver_disk_path, sizeof(silver_disk_path));
     monster->route_sz = (sizeof(silver_disk_path)/sizeof(int));
-    monster->fire_rate = 50;
 
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_SILVER_DISK1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SILVER_DISK1;
@@ -137,7 +135,6 @@ monster_t* monster_create_guard(int x, int y) {
 
     memcpy(monster->route, guard_path, sizeof(guard_path));
     monster->route_sz = (sizeof(guard_path)/sizeof(int));
-    monster->fire_rate = 50;
 
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_GUARD1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_GUARD1;
@@ -160,7 +157,6 @@ monster_t* monster_create_ufo(int x, int y) {
 
     memcpy(monster->route, ufo_path, sizeof(ufo_path));
     monster->route_sz = (sizeof(ufo_path)/sizeof(int));
-    monster->fire_rate = 50;
 
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_UFO1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_UFO1;
@@ -187,7 +183,6 @@ monster_t* monster_create_bones(int x, int y) {
 
     memcpy(monster->route, bones_path, sizeof(bones_path));
     monster->route_sz = (sizeof(bones_path)/sizeof(int));
-    monster->fire_rate = 25;
 
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_BONES1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_BONES1;
@@ -210,7 +205,6 @@ monster_t* monster_create_swirl(int x, int y) {
 
     memcpy(monster->route, swirl_path, sizeof(swirl_path));
     monster->route_sz = (sizeof(swirl_path)/sizeof(int));
-    monster->fire_rate = 5;
 
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_SWIRL1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SWIRL2;
@@ -228,7 +222,6 @@ monster_t* monster_create_sun(int x, int y) {
 
     memcpy(monster->route, sun_path, sizeof(sun_path));
     monster->route_sz = (sizeof(sun_path)/sizeof(int));
-    monster->fire_rate = 50;
 
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_SUN1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SUN1;
@@ -248,7 +241,6 @@ monster_t* monster_create_spider(int x, int y) {
 
     memcpy(monster->route, spidy_path, sizeof(spidy_path));
     monster->route_sz = (sizeof(spidy_path)/sizeof(int));
-    monster->fire_rate = 50;
 
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_SPIDER1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SPIDER2;
@@ -283,7 +275,7 @@ static void monster_state_burning_enter(monster_t *monster) {
     monster->ticks_in_state = 0;
 }
 
-static void monster_state_active_routine(monster_t *monster, int dave_x) {
+static void monster_state_active_routine(monster_t *monster, const monster_world_t *world) {
     monster->ticks_in_state++;
     if (monster->on_fire) {
         monster_state_burning_enter(monster);
@@ -309,35 +301,58 @@ static void monster_state_active_routine(monster_t *monster, int dave_x) {
 
     monster->cooldown++;
 
-    /* TODO: Handle plasma creation correctly.
-     * A plasma is created only if plasma doesn't exist or died. 
-     * created always when dave is in same screen, but only within some deadzone when dave is not on screen 
-     *
-     * Sometimes (not sure when), plasma will be fired even though monster never passes to current screen.
-     *
-     * 80% Plasma will not fire if there is a very close obstacle.
-     *
-     * 100% Plasma, once created it will fire until hitting something even if we dave is not seeing it. For example when plasma fired and gets past screen, if dave is quick
-     * enough to go there he will see the plasma. This results a much longer delays of shooting plasma sometimes. */
-    //printf("TICKS BEFORE SHOOT: %d \n", monster->ticks_before_shoot);
-    if (monster->plasma == NULL) {
-        if (monster->ticks_before_shoot == 0) {
-            if (dave_x > monster->tile->x) {
-                monster->plasma = plasma_create_right(monster->tile->x - 8, monster->tile->y + 8);
-            } else {
-                monster->plasma = plasma_create_left(monster->tile->x - 21, monster->tile->y + 8);
-            }
-        } else {
-            monster->ticks_before_shoot--;
+    /* Everything below happens on the steps the monster moves, as above. */
+    if (monster->cooldown != 1) {
+        return;
+    }
+
+    /*
+     * The original's rule for a shot (UNPACKED_DAVE.EXE, the monster routine
+     * at 0x2b87): on a step the monster moves, if it is on the screen and its
+     * last plasma is gone, its countdown goes down by one; once it is under
+     * one, and only while Dave is alive (bit 0x20 of his state flags), it fires
+     * at him and the countdown starts over from the monster's calmness. A
+     * monster off the screen, or with a plasma in flight, keeps its count.
+     */
+    {
+        int screen_x = monster->tile->x - world->view_x;
+
+        if (screen_x < 0 || screen_x >= world->view_width + MONSTER_FIRE_MARGIN) {
+            return;
         }
+    }
+    if (monster->plasma != NULL) {
+        return;
+    }
+
+    monster->fire_countdown--;
+    if (monster->fire_countdown >= 1 || !world->dave_alive) {
+        return;
+    }
+    monster->fire_countdown = monster->calmness;
+
+    if (world->dave_x > monster->tile->x) {
+        monster->plasma = plasma_create_right(monster->tile->x - 8, monster->tile->y + 8);
     } else {
-        monster->ticks_before_shoot = monster->fire_rate;
+        monster->plasma = plasma_create_left(monster->tile->x - 21, monster->tile->y + 8);
     }
 }
 
-static void monster_tick(monster_t *monster, int dave_x) {
+void monster_set_calmness(monster_t *monster, int calmness) {
+    if (monster == NULL) {
+        return;
+    }
+    if (calmness < 1) {
+        calmness = 1;
+    }
+    monster->calmness = calmness;
+    /* The original starts the count at the calmness when the level loads. */
+    monster->fire_countdown = calmness;
+}
+
+static void monster_tick(monster_t *monster, const monster_world_t *world) {
     if (monster->state == MONSTER_STATE_ACTIVE) {
-        monster_state_active_routine(monster, dave_x);
+        monster_state_active_routine(monster, world);
     } else if (monster->state == MONSTER_STATE_BURNING) {
         monster_state_burning_routine(monster);
     } else if (monster->state == MONSTER_STATE_DEAD) {
@@ -398,7 +413,7 @@ monster_t* monster_create(int x, int y, int w, int h) {
     monster->cooldown = 0;
     monster->ticks_in_state = 0;
     monster->on_fire = 0;
-    monster->ticks_before_shoot = 0;
+    monster_set_calmness(monster, MONSTER_DEFAULT_CALMNESS);
     monster->tick = &monster_tick;
     monster->is_alive = &monster_is_alive;
 
