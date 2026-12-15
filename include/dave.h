@@ -98,8 +98,12 @@ typedef struct dave_struct {
 void dave_spawn(dave_t *dave, int x, int y, int falling, int scroll);
 /* Steps from Dave blowing up to the next life (0x16e1). */
 #define DAVE_DEATH_STEPS 300
-/* Blows Dave up: a monster or a plasma got him. */
-void dave_burn(dave_t *dave);
+/*
+ * Blows Dave up, leaving his state flags as the original does: 0 after fire or
+ * water, flags & 0xc0 when a monster touched him, DAVE_FL_DYING alone when a
+ * plasma hit him.
+ */
+void dave_burn(dave_t *dave, int flags);
 /* A picked up jetpack: full, its bar countdown restarted. */
 void dave_add_jetpack(dave_t *dave);
 void dave_destroy(dave_t *dave);

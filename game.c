@@ -157,6 +157,9 @@ typedef struct demo_verify_struct {
     int count;
     int reads;
     int failed;
+    int completed;
+    /* The original's trace stops at a death: it waits for a key there. */
+    int ends_at_death;
 } demo_verify_t;
 static demo_verify_t g_verify;
 
@@ -190,6 +193,8 @@ static int demo_verify_load(int number) {
         }
         if (line[0] != '#' && line[0] != '\0') {
             g_verify.lines[g_verify.count++] = line;
+        } else if (strstr(line, "waits for a key") != NULL) {
+            g_verify.ends_at_death = 1;
         }
         line = end + 1;
     }
@@ -216,8 +221,14 @@ static int demo_verify_step(game_context_t *game, int finished) {
         return 1;
     }
     if (index >= g_verify.count) {
-        printf("verify: demo %d runs past the original's %d steps \n", g_verify.number, g_verify.count);
-        g_verify.failed = 1;
+        if (g_verify.ends_at_death) {
+            printf("verify: demo %d matches the original for its %d steps up to Dave's death \n",
+                g_verify.number, g_verify.count);
+            g_verify.completed = 1;
+        } else {
+            printf("verify: demo %d runs past the original's %d steps \n", g_verify.number, g_verify.count);
+            g_verify.failed = 1;
+        }
         return 0;
     }
 
@@ -226,6 +237,9 @@ static int demo_verify_step(game_context_t *game, int finished) {
     state.x = game->dave->tile->x;
     state.y = game->dave->tile->y;
     state.flags = game->dave->flags;
+    state.score = (long)game->score;
+    /* The original counts the lives besides the one being played. */
+    state.lives = (int)game->lives - 1;
     for (int i = 0; i < MAX_MONSTERS; i++) {
         monster_t *monster = game->monsters[i];
 
@@ -263,6 +277,7 @@ static int demo_verify_step(game_context_t *game, int finished) {
             g_verify.failed = 1;
         } else {
             printf("verify: demo %d matches the original for all %d steps \n", g_verify.number, g_verify.count);
+            g_verify.completed = 1;
         }
         return 0;
     }
@@ -774,6 +789,7 @@ static void pause_menu_option_text(game_context_t *game, int option, char *out, 
  */
 static int pause_menu_restart_run(game_context_t *game, tile_t *map) {
     game->score = 0;
+    game->extra_life_score = 0;
     game->lives = GAME_START_LIVES;
     bullet_destroy(game->bullet);
     game->bullet = NULL;
@@ -1175,6 +1191,7 @@ static int load_assets(void) {
 static void init_game(game_context_t *game) {
     game->lives = GAME_START_LIVES;
     game->score = 0;
+    game->extra_life_score = 0;
 
     game->scroll_offset = 0;
     game->scroll_remaining = 0;
@@ -1408,6 +1425,31 @@ static void clear_monsters(game_context_t *game) {
     }
 }
 
+/*
+ * A new life starts with no shot in flight and no explosion left, as the
+ * original's (0x153c) clears them: a monster still blowing up is gone.
+ */
+static void game_clear_shots(game_context_t *game) {
+    for (int i = 0; i < MAX_MONSTERS; i++) {
+        monster_t *monster = game->monsters[i];
+
+        if (monster == NULL) {
+            continue;
+        }
+        if (monster->plasma != NULL) {
+            plasma_destroy(monster->plasma);
+            monster->plasma = NULL;
+        }
+        if (monster->state == MONSTER_STATE_BURNING) {
+            monster->state = MONSTER_STATE_DEAD;
+        }
+    }
+    if (game->bullet != NULL) {
+        bullet_destroy(game->bullet);
+        game->bullet = NULL;
+    }
+}
+
 static void clear_map(tile_t *map) {
     for (int i = 0; i < TILEMAP_WIDTH * TILEMAP_HEIGHT; i++) {
         map[i].sprites[0] = 0;
@@ -1552,8 +1594,25 @@ static void game_set_scroll_to_dave(game_context_t *game) {
 }
 
 /* Points earned while an assist is on are cut to a half, a third or a quarter. */
+/*
+ * Every score gain, divided under ASSISTS. As in the original (0xa34), each
+ * EXTRA_LIFE_SCORE points give a life back while Dave has fewer than he
+ * starts with, and the score stops at SCORE_MAX, all its counter shows.
+ */
+#define EXTRA_LIFE_SCORE 20000
+#define SCORE_MAX 99999
+
 static void game_add_score(game_context_t *game, int value) {
     game->score = game->score + (uint64_t)(value / (g_assist + 1));
+    if (game->score - game->extra_life_score >= EXTRA_LIFE_SCORE) {
+        game->extra_life_score = game->score - game->score % EXTRA_LIFE_SCORE;
+        if (game->lives < GAME_START_LIVES) {
+            game->lives++;
+        }
+    }
+    if (game->score > SCORE_MAX) {
+        game->score = SCORE_MAX;
+    }
 }
 
 static void game_do_map(tile_t *map) {
@@ -1626,8 +1685,74 @@ static void game_fire_bullet(game_context_t *game, tile_t *map, keys_state_t *ke
     game->bullet = (dave->face == 0) ? bullet_create_left(x, y) : bullet_create_right(x, y);
 }
 
-static void game_burn_dave(game_context_t *game) {
-    dave_burn(game->dave);
+/*
+ * The original's pickups (0x3dd5): a living Dave between y 17 and 165 takes
+ * what is in the cell his top left corner is in, the one to its right, the
+ * one below and the one diagonally below, in the order of its item table
+ * (DS:0x23a): the door, the jetpack, the gun, the trophy and the treasures.
+ * The door only opens with the trophy, for DOOR_SCORE more points. Returns 1
+ * when it did.
+ */
+#define DOOR_SCORE 2000
+
+static int game_take_item(game_context_t *game, tile_t *tile, int kind, int sprite) {
+    if (tile == NULL || tile->sprites[0] == 0 || tile->mod != kind ||
+            (kind == LOOT && tile->sprites[0] != sprite)) {
+        return 0;
+    }
+    if (kind == DOOR) {
+        if (!game->dave->has_trophy) {
+            return 0;
+        }
+        game_add_score(game, DOOR_SCORE);
+        return 1;
+    }
+    game_add_score(game, tile->score_value);
+    if (kind == TROPHY) {
+        game->dave->has_trophy = 1;
+        g_soundfx->play(g_soundfx, TUNE_GOT_TROPHY);
+        gamepad_rumble(0x3000, 0x6000, 150);
+    } else if (kind == GUN) {
+        game->dave->has_gun = 1;
+        g_soundfx->play(g_soundfx, TUNE_GOT_SOMETHING);
+    } else if (kind == JETPACK) {
+        dave_add_jetpack(game->dave);
+        g_soundfx->play(g_soundfx, TUNE_GOT_SOMETHING);
+    } else {
+        g_soundfx->play(g_soundfx, TUNE_TREASURE);
+    }
+    tile->sprites[0] = 0;
+    tile->mod = 0;
+    return 0;
+}
+
+static int game_do_pickups(game_context_t *game, tile_t *map) {
+    static const int items[][2] = {
+        { DOOR, 0 }, { JETPACK, 0 }, { GUN, 0 }, { TROPHY, 0 },
+        { LOOT, SPRITE_IDX_TEAL_GEM }, { LOOT, SPRITE_IDX_PURPLE_GEM }, { LOOT, SPRITE_IDX_RED_GEM },
+        { LOOT, SPRITE_IDX_CROWN }, { LOOT, SPRITE_IDX_RING }, { LOOT, SPRITE_IDX_SCEPTER }
+    };
+    dave_t *dave = game->dave;
+    tile_t *cells[4];
+    int door = 0;
+
+    if (!game_dave_alive(game) || dave->tile->y <= 16 || dave->tile->y >= 166) {
+        return 0;
+    }
+    cells[0] = tile_at(map, dave->tile->x, dave->tile->y, dave->scroll);
+    cells[1] = tile_at(map, dave->tile->x + TILE_SIZE, dave->tile->y, dave->scroll);
+    cells[2] = tile_at(map, dave->tile->x, dave->tile->y + TILE_SIZE, dave->scroll);
+    cells[3] = tile_at(map, dave->tile->x + TILE_SIZE, dave->tile->y + TILE_SIZE, dave->scroll);
+    for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
+        for (int c = 0; c < 4; c++) {
+            door |= game_take_item(game, cells[c], items[i][0], items[i][1]);
+        }
+    }
+    return door;
+}
+
+static void game_burn_dave(game_context_t *game, int flags) {
+    dave_burn(game->dave, flags);
     g_soundfx->stop(g_soundfx);
     g_soundfx->play(g_soundfx, TUNE_EXPLOSION);
 }
@@ -1661,7 +1786,7 @@ static void game_do_collisions(game_context_t *game) {
             dy = monster->tile->y - dave->tile->y;
             if (dx > -monster->width && dx < 13 && dy > -monster->height && dy < 16) {
                 monster->on_fire = 1;
-                game_burn_dave(game);
+                game_burn_dave(game, dave->flags & 0xc0);
             }
         }
     }
@@ -1708,7 +1833,7 @@ static void game_do_collisions(game_context_t *game) {
             if (dx > -16 && dx < 13 && dy > -3 && dy < 16) {
                 plasma_destroy(monster->plasma);
                 monster->plasma = NULL;
-                game_burn_dave(game);
+                game_burn_dave(game, DAVE_FL_DYING);
                 break;
             }
         }
@@ -1736,60 +1861,21 @@ static void draw_level_frame(game_context_t *game) {
 }
 
 /*
- * tile collision box calculation:
- *                 ex. collision box inside sprite                 ex. collision box bigger than sprite
- * y              +---------------------------+          y        +------------------------+
- *                |                           |                   |                        |
- * y+dy           |   +------------+          |          y+dy     |  +---------------------------+
- *                |   |            |          |                   |  |                     |     |
- *                |   |            |          |    or             |  |                     |     |
- *                |   |            |          |                   |  |                     |     |
- * (y+dy)+(h+dh)  |   +------------+          |                   |  |                     |     |
- *                |                           |                   |  |                     |     |
- * y+h            +---------------------------+          y+h      +--|---------------------+     |
- *                                                                   |                           |
- *                                                 (y+dy)+(h+dh)     +---------------------------+
- *
- *                x  x+dx    (x+dx)+(w+dw)     x+w                x  x+dx               x+w  (x+dx)+(w+dw)
- *
- */
-static int collision_detect(tile_t *tile1, tile_t *tile2) {
-    int box1_x = tile1->x + tile1->collision_dx;
-    int box1_y = tile1->y + tile1->collision_dy;
-    int box1_w = tile1->width + tile1->collision_dw;
-    int box1_h = tile1->height + tile1->collision_dh;
-
-    int box2_x = tile2->x + tile2->collision_dx;
-    int box2_y = tile2->y + tile2->collision_dy;
-    int box2_w = tile2->width + tile2->collision_dw;
-    int box2_h = tile2->height + tile2->collision_dh;
-
-    if (box1_x < box2_x + box2_w &&
-        box1_x + box1_w > box2_x &&
-        box1_y < box2_y + box2_h &&
-        box1_y + box1_h > box2_y) {
-        return 1;
-    }
-
-    return 0;
-}
-
-/*
  * Game loop routing while user didn't press any key after level started,
  * screen will be same as game_level, however dave will blink and monsters freeze.
  */
+#define BLINK_HALF 10
+
 static int game_level_blinking(game_context_t *game, tile_t *map, keys_state_t *keys) {
     dave_t *dave = game->dave;
 
-    // blinking_timer makes sure:
-    // [1, 10] - blinking (cannot interrupt)
-    // [11,20] - visible
-    // [21,31] - blinking
-    // [32 --> 11] -> ringed to 11
+    /*
+     * The original's wait before a life (0x3235): Dave hidden for
+     * BLINK_HALF steps, shown for as many, and only then does a held
+     * direction or a key let the game go on; otherwise it blinks again. Only
+     * the tiles move meanwhile.
+     */
     game->blinking_timer++;
-    if (game->blinking_timer >= 32) {
-        game->blinking_timer = 11;
-    }
 
     if (keys->quit) {
         return G_STATE_QUIT_NOW;
@@ -1806,12 +1892,18 @@ static int game_level_blinking(game_context_t *game, tile_t *map, keys_state_t *
         return G_STATE_LEVEL;
     }
 
-    // Minimal time for blinking, to avoid releasing dave due to any keys still
-    // pressed from intro menu or previous round
-    if (game->blinking_timer >= 10) {
-        if (input_any_game_key(keys)) {
+    /* A key pressed at any time in the cycle counts, as the original's keyboard buffer keeps it. */
+    game->blink_pressed |= input_any_game_key(keys);
+    if (game->blinking_timer == 2 * BLINK_HALF) {
+        if (game->blink_pressed) {
+            /* A Dave who starts falling says so, as in the original. */
+            if (dave->flags & DAVE_FL_FALL) {
+                g_soundfx->play(g_soundfx, TUNE_FALLING);
+            }
             return G_STATE_LEVEL;
         }
+        game->blinking_timer = 0;
+        game->blink_pressed = 0;
     }
 
     game_do_map(map);
@@ -1819,7 +1911,7 @@ static int game_level_blinking(game_context_t *game, tile_t *map, keys_state_t *
     clear_screen();
     draw_map(game, map);
     draw_monsters_offset(game->monsters, game_view_x(game));
-    if (game->blinking_timer >= 11 && game->blinking_timer <= 20) {
+    if (game->blinking_timer > BLINK_HALF || game->blinking_timer == 0) {
         draw_dave_offset(dave, game_view_x(game));
     }
     draw_level_frame(game);
@@ -2042,48 +2134,10 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
         return G_STATE_LEVEL_START;
     }
 
-    for (int idx = 0; idx < TILEMAP_WIDTH * TILEMAP_HEIGHT ; idx++) {
-        if ((map[idx].sprites[0] != 0) &&
-                collision_detect(game->dave->tile, &map[idx])) {
-
-            if (map[idx].mod == LOOT) {
-                game_add_score(game, map[idx].score_value);
-                map[idx].sprites[0] = 0;
-                map[idx].mod = 0;
-                g_soundfx->play(g_soundfx, TUNE_TREASURE);
-
-            } else if (map[idx].mod == TROPHY) {
-                game->dave->has_trophy = 1;
-                map[idx].mod = 0;
-                map[idx].sprites[0] = 0;
-                game_add_score(game, map[idx].score_value);
-                g_soundfx->play(g_soundfx, TUNE_GOT_TROPHY);
-                gamepad_rumble(0x3000, 0x6000, 150);
-
-            } else if (map[idx].mod == GUN) {
-                game->dave->has_gun = 1;
-                map[idx].mod = 0;
-                map[idx].sprites[0] = 0;
-                game_add_score(game, map[idx].score_value);
-                g_soundfx->play(g_soundfx, TUNE_GOT_SOMETHING);
-
-            } else if (map[idx].mod == JETPACK) {
-                dave_add_jetpack(game->dave);
-                map[idx].mod = 0;
-                map[idx].sprites[0] = 0;
-                g_soundfx->play(g_soundfx, TUNE_GOT_SOMETHING);
-
-            } else if (map[idx].mod == DOOR) {
-                if (game->dave->has_trophy) {
-                    g_soundfx->play(g_soundfx, TUNE_NEXTLEVEL);
-                    game->in_warp = WARP_RIGHT;
-                    return G_STATE_WARP_START;
-                }
-
-            } else if (map[idx].mod == CLIMB) {
-                game->dave->on_tree = 1;
-            }
-        }
+    if (game_do_pickups(game, map)) {
+        g_soundfx->play(g_soundfx, TUNE_NEXTLEVEL);
+        game->in_warp = WARP_RIGHT;
+        return G_STATE_WARP_START;
     }
 
     // Checking secret level (warp down) condition (left side)
@@ -2869,8 +2923,10 @@ static int game_state_step(game_context_t *game, tile_t *map, keys_state_t *key_
     } else if (state == G_STATE_LEVEL_START) {
         dave_spawn(game->dave, game->dave->default_x, game->dave->default_y, game_dave_starts_falling(game),
         game_dave_start_scroll(game));
+        game_clear_shots(game);
         game->scroll_offset = 0;
         game->blinking_timer = 0;
+        game->blink_pressed = 0;
         game_set_scroll_to_dave(game);
         next_state = G_STATE_LEVEL_BLINKING;
 
@@ -2977,7 +3033,18 @@ static int gameloop(int starting_level, int demo_number) {
     memset(map, 0, sizeof(map));
 
     if (demo_number > 0) {
-        if (demo_load(&g_demo, demo_number) != 0) {
+        int loaded;
+#if defined(DD_DEV_SHORTCUTS)
+        /* A check plays the random demos in tests/demos, which the game does not ship. */
+        char path[64];
+
+        snprintf(path, sizeof(path), "tests/demos/demo%d.dav", demo_number);
+        if (g_verify.number > 0 && SDL_GetPathInfo(path, NULL)) {
+            loaded = demo_load_file(&g_demo, path);
+        } else
+#endif
+        loaded = demo_load(&g_demo, demo_number);
+        if (loaded != 0) {
             return GAMELOOP_TITLE;
         }
         g_demo_active = 1;
@@ -3255,7 +3322,11 @@ int game_main(int is_windowed, int starting_level, int record_demo, int verify_d
 
         if (demo_verify_load(verify_demo) == 0) {
             gameloop(0, verify_demo);
-            failed = g_verify.failed || g_verify.reads == 0;
+            if (!g_verify.failed && !g_verify.completed) {
+                printf("verify: demo %d stopped after %d of the original's %d steps \n",
+                    verify_demo, g_verify.reads - 1, g_verify.count);
+            }
+            failed = g_verify.failed || !g_verify.completed;
         }
         demo_verify_free();
         game_shutdown();

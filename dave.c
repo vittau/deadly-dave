@@ -623,9 +623,9 @@ static void dave_sync_state(dave_t *dave) {
     }
 }
 
-void dave_burn(dave_t *dave) {
+void dave_burn(dave_t *dave, int flags) {
     dave->on_fire = 1;
-    dave->flags = 0;
+    dave->flags = flags;
     dave->state = DAVE_STATE_BURNING;
     dave->ticks_in_state = 0;
 }
@@ -659,7 +659,8 @@ static void dave_tick(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT],
      * step, as the original's routine does (0x29a0).
      */
     if (dave->on_fire || (dave->flags & DAVE_FL_DYING)) {
-        dave_burn(dave);
+        /* The original's routine clears the flags as he blows up (0x29a8). */
+        dave_burn(dave, 0);
         return;
     }
 

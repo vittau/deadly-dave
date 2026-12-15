@@ -63,20 +63,28 @@ except the icons.
   back the same through it.
 - The demos against the original: a development build's `-verify-demo <n>`
   plays demo n windowed, with no title, no clock and a frame shown every 256
-  steps, and checks every step (level, Dave's x, y and flags, the monsters in
-  play and the shots in flight) against `tests/demos/demo<n>.trace`, what
-  `UNPACKED_DAVE.EXE` does in the same demo; it prints the first step that
-  differs, both ways, and exits 1. The five take about two seconds, and the CI
-  runs them on Linux and macOS (`SDL_VIDEO_DRIVER=dummy
-  SDL_AUDIO_DRIVER=dummy`) and fails if they take 15 seconds or more; keep it
-  that fast. Run it after touching `dave.c`, `monster.c`, `plasma.c`,
-  `bullet.c`, `tile_at()` or the order of `game_level()`.
+  steps, and checks every step (level, Dave's x, y and flags, the score, the
+  lives, the monsters in play and the shots in flight) against
+  `tests/demos/demo<n>.trace`, what `UNPACKED_DAVE.EXE` does in the same demo;
+  it prints the first step that differs, both ways, and exits 1. Demos 1 to 5
+  are the original's own; 11 to 20 are random ones, one a level from 1 to 10
+  (`tests/demos/demo<n>.dav`, written by `random_demo.py`, which the game does
+  not ship), since the original's five never visit levels 1, 6, 7, 8 and 10.
+  After a death the original waits for a key before the next life, which a
+  demo never presses, so a trace that ends with a line saying so is matched
+  up to there. The fifteen take about five seconds, and the CI runs them on
+  Linux and macOS (`SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy`) and fails
+  if they take 15 seconds or more; keep it that fast. Run them after touching
+  `dave.c`, `monster.c`, `plasma.c`, `bullet.c`, `tile_at()`, the pickups,
+  the scoring or the order of `game_level()`.
 - The traces are written by `scripts/trace-original/trace_demo.py <n>
   <out>`, which runs the original (from `original/`, gitignored) headless in a
   small 8086 interpreter (`emu.py`, `dos.py`; needs `pip install capstone`)
-  and takes 10 to 50 seconds a demo. `--dav file.dav` plays a recording of
-  this port's (`-record`) in the original instead, to check any level. Do not
-  hand-edit the traces.
+  and takes 10 to 50 seconds a demo. `--dav file.dav` plays any demo file in
+  the original instead (a `-record`ing, or `random_demo.py <level> <seed>
+  <steps>`), to check any level; a few seeds a level, run side by side, are a
+  cheap way to look for a difference after a change. Do not hand-edit the
+  traces.
 - `./tests/test_pacer` checks `pacer.c`'s pure half (`pacer_budget_ns()`,
   `pacer_account()`): the FPS LIMIT budgets, that a second of frames at any
   rate runs the 71 steps a second holds, a short frame carrying its time, a
@@ -273,6 +281,32 @@ for the drawing. Do not "fix" its quirks, they are what makes a demo replay:
   `g_warp_start_scroll[]` (`DS:0x192`).
 - The pad's climb-only up (`climb_up` without `jump`) sets `dir_no_jump`:
   that latch climbs and flies but never starts a jump.
+
+## Pickups, score and lives
+
+`game_do_pickups()` is the original's 0x3dd5: a living Dave between y 17 and
+165 takes what is in the cell his top left corner is in, the one to its right,
+the one below and the one diagonally below (`tile_at()`), in the order of the
+original's item table (`DS:0x23a`): the door, the jetpack, the gun, the trophy,
+the treasures. So he takes a treasure a cell ahead of him, as the original
+does. The points are the original's (`DS:0x24e`, the tiles' `score_value`):
+teal gem 100, purple 50, red 150, crown 300, ring 200, scepter 500, trophy
+1000, gun and jetpack nothing, and the door, which only opens with the trophy,
+`DOOR_SCORE` (2000). `game_add_score()` gives a life back every 20000 points
+(`EXTRA_LIFE_SCORE`) while Dave has fewer than `GAME_START_LIVES`, and stops
+the score at 99999 (`SCORE_MAX`), as the original's 0xa34. The gun, the
+jetpack and the trophy go with every level load, a warp zone's included,
+because the level loader makes a new Dave, as the original clears them
+(0x4f83).
+
+A life lost (`DAVE_DEATH_STEPS` after the explosion) restarts Dave at the
+level's start with the original's screen at column 0, every shot and
+explosion gone (`game_clear_shots()`), and `game_level_blinking()` blinks him,
+hidden `BLINK_HALF` (10) steps and shown as many, until a game key was pressed
+in the cycle, checked only at its end, as the original's 0x3235 does (it reads
+the BIOS keyboard buffer, so a key tapped earlier in the cycle counts). A
+demo skips that wait; the original, which reads the real keyboard there, would
+wait for ever.
 
 ## Monsters and shots
 

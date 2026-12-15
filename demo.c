@@ -53,11 +53,16 @@ int demo_open(demo_t *demo, const uint8_t *data, size_t size) {
 
 int demo_load(demo_t *demo, int number) {
     char path[64];
+
+    snprintf(path, sizeof(path), "res/demos/demo%d.dav", number);
+    return demo_load_file(demo, path);
+}
+
+int demo_load_file(demo_t *demo, const char *path) {
     size_t size = 0;
     uint8_t *data;
     int rc;
 
-    snprintf(path, sizeof(path), "res/demos/demo%d.dav", number);
     data = (uint8_t *)SDL_LoadFile(path, &size);
     if (data == NULL) {
         printf("Could not read the demo '%s'. Error: (%s) \n", path, SDL_GetError());

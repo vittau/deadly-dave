@@ -44,6 +44,8 @@ typedef struct demo_struct {
 int demo_open(demo_t *demo, const uint8_t *data, size_t size);
 /* Reads res/demos/demo<number>.dav, number from 1. Returns 0 or -1. */
 int demo_load(demo_t *demo, int number);
+/* The same from any file, such as the random demos in tests/demos. */
+int demo_load_file(demo_t *demo, const char *path);
 void demo_close(demo_t *demo);
 
 /*

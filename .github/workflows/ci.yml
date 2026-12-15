@@ -80,9 +80,10 @@ jobs:
             echo "::endgroup::"
           done
 
-      # Plays the original's five demos with no clock and checks every step
-      # against tests/demos/*.trace, what the original does in them. Takes
-      # about two seconds; the 15 second cap is part of the test.
+      # Plays the original's five demos and a random one on each level with no
+      # clock, and checks every step against tests/demos/*.trace, what the
+      # original does in them. Takes about five seconds; the 15 second cap is
+      # part of the test.
       - name: Check the demos against the original
         env:
           SDL_VIDEO_DRIVER: dummy
@@ -90,7 +91,7 @@ jobs:
         timeout-minutes: 2
         run: |
           start=$(date +%s)
-          for n in 1 2 3 4 5; do timeout 15 ./ddave -verify-demo "$n"; done
+          for n in 1 2 3 4 5 11 12 13 14 15 16 17 18 19 20; do timeout 15 ./ddave -verify-demo "$n"; done
           test $(( $(date +%s) - start )) -lt 15
 
       - name: Run the tests under ASan and UBSan
@@ -127,7 +128,7 @@ jobs:
         timeout-minutes: 2
         run: |
           start=$(date +%s)
-          for n in 1 2 3 4 5; do ./ddave -verify-demo "$n"; done
+          for n in 1 2 3 4 5 11 12 13 14 15 16 17 18 19 20; do ./ddave -verify-demo "$n"; done
           test $(( $(date +%s) - start )) -lt 15
 
       - name: Build and run the tests

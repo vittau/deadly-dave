@@ -101,6 +101,8 @@ typedef struct keys_state_struct {
 
 typedef struct game_context_struct {
     uint8_t blinking_timer;
+    /* A game key seen in the current blink cycle (see game_level_blinking()). */
+    int blink_pressed;
 
     dave_t *dave;
     bullet_t *bullet;
@@ -132,6 +134,8 @@ typedef struct game_context_struct {
     uint64_t level_secret_state;
     uint64_t lives;
     uint64_t score;
+    /* The last multiple of 20000 the score passed, which gave a life (see game_add_score()). */
+    uint64_t extra_life_score;
 
     int32_t in_warp;
 

@@ -111,7 +111,7 @@ static void tile_create_gun(tile_t* t, int sprite, int x, int y, int width, int 
     t->collision_dh = 0;
 
     t->mod = GUN;
-    t->score_value = 100;
+    t->score_value = 0;
 
     t->get_sprite = &tile_get_sprite;
     t->tick = &tile_tick;
@@ -655,7 +655,7 @@ static void tile_create_ring(tile_t *t, int x, int y) {
     t->collision_dw = 0;
     t->collision_dh = 0;
     t->mod = LOOT;
-    t->score_value = 550;
+    t->score_value = 200;
 
     t->get_sprite = &tile_get_sprite;
     t->tick = &tile_tick;
@@ -675,7 +675,7 @@ static void tile_create_crown(tile_t *t, int x, int y) {
     t->collision_dw = 0;
     t->collision_dh = 0;
     t->mod = LOOT;
-    t->score_value = 800;
+    t->score_value = 300;
 
     t->get_sprite = &tile_get_sprite;
     t->tick = &tile_tick;
@@ -695,7 +695,7 @@ static void tile_create_scepter(tile_t *t, int x, int y) {
     t->collision_dw = 0;
     t->collision_dh = 0;
     t->mod = LOOT;
-    t->score_value = 400;
+    t->score_value = 500;
 
     t->get_sprite = &tile_get_sprite;
     t->tick = &tile_tick;
