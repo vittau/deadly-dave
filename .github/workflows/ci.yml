@@ -74,7 +74,7 @@ jobs:
       - name: Run the tests
         working-directory: tests
         run: |
-          for t in test_display test_filter test_config test_highscore test_invfreq; do
+          for t in test_display test_filter test_config test_highscore test_invfreq test_demo; do
             echo "::group::$t"
             ./$t
             echo "::endgroup::"
@@ -89,7 +89,7 @@ jobs:
           make clean
           make EXTRA_CFLAGS="-Werror -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" \
                EXTRA_LDFLAGS="-fsanitize=address,undefined"
-          for t in test_display test_filter test_config test_highscore test_invfreq; do
+          for t in test_display test_filter test_config test_highscore test_invfreq test_demo; do
             echo "::group::$t"
             ./$t
             echo "::endgroup::"
@@ -111,7 +111,7 @@ jobs:
         run: |
           make -C tests EXTRA_CFLAGS=-Werror
           cd tests
-          for t in test_display test_filter test_config test_highscore test_invfreq; do
+          for t in test_display test_filter test_config test_highscore test_invfreq test_demo; do
             echo "::group::$t"
             ./$t
             echo "::endgroup::"

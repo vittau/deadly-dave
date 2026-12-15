@@ -89,6 +89,8 @@ typedef struct keys_state_struct {
      */
     int32_t menu_up;
     int32_t menu_down;
+    /* The jetpack key or button held, which only a demo recording reads. */
+    int32_t jetpack_held;
 } keys_state_t;
 
 typedef struct game_context_struct {
@@ -165,5 +167,9 @@ typedef struct game_assets {
     SDL_Surface *imgdata[1000];
 } assets_t;
 
-int game_main(int is_windowed, int starting_level);
+/*
+ * record_demo is 0, or (a development build's -record) the number of the demo
+ * the first game is recorded into, res/demos/demo<record_demo>.dav.
+ */
+int game_main(int is_windowed, int starting_level, int record_demo);
 #endif

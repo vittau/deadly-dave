@@ -11,7 +11,7 @@ LDFLAGS += `pkg-config --libs sdl3`
 LDFLAGS += -lm
 INCS = -I ../include/
 
-all: test_config test_highscore test_invfreq test_monster test_display test_filter
+all: test_config test_highscore test_invfreq test_monster test_display test_filter test_demo
 
 test_config: test_config.c ../config.c
 	$(CC) test_config.c ../config.c $(INCS) $(CFLAGS) -o test_config $(LDFLAGS)
@@ -19,6 +19,10 @@ test_config: test_config.c ../config.c
 # highscore.c finds its file through config_pref_path(), so it needs config.c.
 test_highscore: test_highscore.c ../highscore.c ../config.c
 	$(CC) test_highscore.c ../highscore.c ../config.c $(INCS) $(CFLAGS) -o test_highscore $(LDFLAGS)
+
+# Reads ../res/demos, so it runs from tests/ like the others.
+test_demo: test_demo.c ../demo.c
+	$(CC) test_demo.c ../demo.c $(INCS) $(CFLAGS) -o test_demo $(LDFLAGS)
 
 test_invfreq: test_invfreq.c ../invfreq.c
 	$(CC) test_invfreq.c ../invfreq.c $(INCS) $(CFLAGS) -o test_invfreq $(LDFLAGS)
@@ -33,4 +37,4 @@ test_filter: test_filter.c ../filter.c ../composite.c ../ntsc.c
 	$(CC) test_filter.c ../filter.c ../composite.c ../ntsc.c $(INCS) $(CFLAGS) -o test_filter $(LDFLAGS)
 
 clean:
-	rm -f test_config test_highscore test_invfreq test_monster test_display test_filter
+	rm -f test_config test_highscore test_invfreq test_monster test_display test_filter test_demo

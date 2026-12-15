@@ -19,6 +19,7 @@
 
 #include "game.h"
 #include "config.h"
+#include "demo.h"
 #include "display.h"
 #include "filter.h"
 #include "highscore.h"
@@ -114,6 +115,51 @@ static const char *g_assist_labels[ASSIST_COUNT] = {
 
 /* Read from highscores.ini at startup and written back once a new row is named. */
 static highscore_table_t g_highscores;
+
+/*
+ * The attract mode: the title screen times out into one of the original's
+ * demos (see demo.c), played through the same state machine as a game, with
+ * the demo's input in place of the player's. g_demo_active is set for the
+ * length of that gameloop() only.
+ */
+static demo_t g_demo;
+static int g_demo_active;
+/*
+ * The demos the attract mode picks from. All five of the original's are in
+ * res/demos, but only these two play through on this port: its Dave is a
+ * reconstruction, not the original's code, so a few pixels of difference
+ * build up over a demo, and in demos 1, 2 and 5 they end with him walking
+ * into a fire the original's Dave jumped. A demo recorded with -record on this
+ * port plays back exactly; add its number here.
+ */
+static const int g_attract_demos[] = { 3, 4 };
+#define ATTRACT_DEMO_COUNT ((int)(sizeof(g_attract_demos) / sizeof(g_attract_demos[0])))
+/*
+ * -record (a development build only, see main.c): the number of the demo the
+ * next game is recorded into, res/demos/demo<number>.dav, or 0. The buttons'
+ * timers are the original's, see game_level().
+ */
+static int g_record_number;
+static int g_recording;
+static demo_recorder_t g_recorder;
+static int g_record_fire_timer;
+static int g_record_jetpack_timer;
+/*
+ * The original's title waits 200 loops of 6 frames for a key before it plays
+ * a demo, one of its frames being one 14 ms step here: about 17 seconds.
+ */
+#define INTRO_ATTRACT_STEPS 1200
+
+/* What start_intro() ends on, and what game_main() does next. */
+#define INTRO_QUIT  0
+#define INTRO_START 1
+#define INTRO_DEMO  2
+
+/* gameloop()'s return codes. */
+#define GAMELOOP_QUIT       1
+#define GAMELOOP_TITLE      2
+/* A key was pressed during a demo or the table after it: a game starts. */
+#define GAMELOOP_START_GAME 3
 
 /* Defined further down, alongside the other keyboard shortcut handling. */
 static void toggle_fullscreen(void);
@@ -759,6 +805,10 @@ static int consume_escape_edge(game_context_t *game, keys_state_t *keys) {
 static int game_wants_pause(game_context_t *game, keys_state_t *keys) {
     int escape = consume_escape_edge(game, keys);
 
+    /* A demo has no menu: any key, Escape too, ends it (see gameloop()). */
+    if (g_demo_active) {
+        return 0;
+    }
     return escape || keys->focus_lost;
 }
 
@@ -1124,6 +1174,7 @@ static void gamepad_update(keys_state_t *state) {
     state->jump     |= SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_SOUTH);
     state->fire     |= SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_WEST) ||
                        SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    state->jetpack_held |= SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_EAST);
 }
 
 /* Handles the events that are a one shot in the game: the jetpack toggles, so
@@ -1212,6 +1263,7 @@ static void get_keys(keys_state_t* state) {
     state->down       = key_action_held(keystate, KEY_ACTION_DOWN);
     state->escape     = (keystate[SDL_SCANCODE_ESCAPE] != 0) ? 1 : 0;
     state->fire       = key_action_held(keystate, KEY_ACTION_FIRE);
+    state->jetpack_held = key_action_held(keystate, KEY_ACTION_JETPACK);
     state->space      = (keystate[SDL_SCANCODE_SPACE] != 0) ? 1 : 0;
     state->key_y      = (keystate[SDL_SCANCODE_Y] != 0) ? 1 : 0;
     state->key_n      = (keystate[SDL_SCANCODE_N] != 0) ? 1 : 0;
@@ -1449,6 +1501,7 @@ static int pacer_begin_frame(frame_pacer_t *pacer) {
  */
 static int start_intro(void) {
     int32_t intro_should_finish = 0;
+    int attract_steps = 0;
     frame_pacer_t pacer;
 
     keys_state_t key_state = {0};
@@ -1463,7 +1516,7 @@ static int start_intro(void) {
 
     /* A close requested while those ran still has to end the game. */
     if (key_state.quit) {
-        return 0;
+        return INTRO_QUIT;
     }
     memset(&key_state, 0x00, sizeof(keys_state_t));
 
@@ -1540,7 +1593,7 @@ static int start_intro(void) {
 
         g_pixels = display_lock(&g_pixels_pitch);
         if (g_pixels == NULL) {
-            return 0;
+            return INTRO_QUIT;
         }
 
         /*
@@ -1563,7 +1616,12 @@ static int start_intro(void) {
             /* The window was closed: leave so the game can shut down. */
             } else if (key_state.quit) {
                 display_unlock();
-                return 0;
+                return INTRO_QUIT;
+
+            /* Nobody pressed anything for long enough: the attract mode. */
+            } else if (++attract_steps >= INTRO_ATTRACT_STEPS) {
+                display_unlock();
+                return INTRO_DEMO;
             }
 
             /*
@@ -1593,7 +1651,7 @@ static int start_intro(void) {
         display_present();
     }
 
-    return 1;
+    return INTRO_START;
 }
 
 static void clear_monsters(game_context_t *game) {
@@ -1893,6 +1951,11 @@ static int game_level_blinking(game_context_t *game, tile_t *map, keys_state_t *
         return G_STATE_LEVEL_POPUP;
     }
 
+    /* A demo's first frame is the first frame of the level, as in the original. */
+    if (g_demo_active) {
+        return G_STATE_LEVEL;
+    }
+
     // Minimal time for blinking, to avoid releasing dave due to any keys still
     // pressed from intro menu or previous round
     if (game->blinking_timer >= 10) {
@@ -1957,6 +2020,11 @@ static int game_end_run(game_context_t *game, int won) {
 
     game->run_won = won;
     game->end_timer = 0;
+    /* A demo's score is nobody's: its end only shows the table, as the original's. */
+    if (g_demo_active) {
+        game->highscore_row = -1;
+        return G_STATE_HIGHSCORE_TABLE;
+    }
     game->highscore_row = highscore_insert(&g_highscores, (uint32_t)game->score, level,
         g_assist != ASSIST_OFF);
 
@@ -1989,6 +2057,49 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
         draw_level_frame(game);
 
         return G_STATE_LEVEL;
+    }
+
+    /*
+     * A demo frame is read on the steps the game moves, as the original reads
+     * one per pass of its main loop; the scroll above stands the game still,
+     * and the demo with it.
+     */
+    if (g_demo_active) {
+        demo_input_t input;
+        int alive = !game->dave->on_fire &&
+            game->dave->state != DAVE_STATE_BURNING && game->dave->state != DAVE_STATE_DEAD;
+
+        if (!demo_next(&g_demo, alive, &input)) {
+            return game_end_run(game, 0);
+        }
+        keys->left = input.left;
+        keys->right = input.right;
+        keys->jump = input.up;
+        keys->climb_up = input.up;
+        keys->down = input.down;
+        keys->fire = input.fire;
+        keys->jetpack = input.jetpack;
+    } else if (g_recording) {
+        /*
+         * The frame goes in as held, and the buttons act the way the demo
+         * will make them act on playback, so the recording replays exactly.
+         * Up both jumps and climbs in a demo, so it does while recording too.
+         */
+        demo_input_t held;
+        int alive = !game->dave->on_fire &&
+            game->dave->state != DAVE_STATE_BURNING && game->dave->state != DAVE_STATE_DEAD;
+
+        held.left = keys->left;
+        held.right = keys->right;
+        held.up = keys->jump || keys->climb_up;
+        held.down = keys->down;
+        held.fire = keys->fire;
+        held.jetpack = keys->jetpack_held;
+        demo_record_frame(&g_recorder, &held);
+        keys->jump = held.up;
+        keys->climb_up = held.up;
+        keys->fire = demo_button(&g_record_fire_timer, held.fire, alive);
+        keys->jetpack = demo_button(&g_record_jetpack_timer, held.jetpack, alive);
     }
 
     // Tick dave, monsters, and all block tiles in map
@@ -2966,13 +3077,65 @@ static int game_state_step(game_context_t *game, tile_t *map, keys_state_t *key_
     return next_state;
 }
 
-static int gameloop(int starting_level) {
+/*
+ * Ends a gameloop() run: the demo, if one was playing, is closed and the
+ * player's assist is back.
+ */
+static int gameloop_leave(game_context_t *game, int assist, int ret) {
+    clear_gameloop(game);
+    free(game);
+    if (g_recording) {
+        char path[64];
+
+        snprintf(path, sizeof(path), "res/demos/demo%d.dav", g_record_number);
+        if (demo_record_finish(&g_recorder) == 0 &&
+                SDL_SaveFile(path, g_recorder.data, g_recorder.size)) {
+            printf("Recorded the demo to '%s'. \n", path);
+        } else {
+            printf("Could not save the demo to '%s'. Error: (%s) \n", path, SDL_GetError());
+        }
+        demo_record_free(&g_recorder);
+        g_recording = 0;
+        /* One game is recorded; the next ones are played as usual. */
+        g_record_number = 0;
+    }
+    if (g_demo_active) {
+        demo_close(&g_demo);
+        g_demo_active = 0;
+        g_assist = assist;
+    }
+    return ret;
+}
+
+/*
+ * Runs a game from starting_level, or with demo_number (1 to DEMO_COUNT) the
+ * original's demo of that number, on its own level. Returns one of the
+ * GAMELOOP_* codes.
+ */
+static int gameloop(int starting_level, int demo_number) {
     game_context_t* game;
     tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT];
     keys_state_t key_state = {0};
+    int player_assist = g_assist;
 
     int state = G_STATE_NONE;
     frame_pacer_t pacer;
+
+    if (demo_number > 0) {
+        if (demo_load(&g_demo, demo_number) != 0) {
+            return GAMELOOP_TITLE;
+        }
+        g_demo_active = 1;
+        /* A demo is played as recorded: no assist changes what it does. */
+        g_assist = ASSIST_OFF;
+        starting_level = g_demo.level;
+    } else if (g_record_number > 0) {
+        if (demo_record_start(&g_recorder, starting_level) == 0) {
+            g_recording = 1;
+            g_record_fire_timer = DEMO_BUTTON_REST;
+            g_record_jetpack_timer = DEMO_BUTTON_REST;
+        }
+    }
 
     game = calloc(1, sizeof(game_context_t));
     init_game(game);
@@ -3015,23 +3178,17 @@ static int gameloop(int starting_level) {
 
         g_pixels = display_lock(&g_pixels_pitch);
         if (g_pixels == NULL) {
-            clear_gameloop(game);
-            free(game);
-            return 1;
+            return gameloop_leave(game, player_assist, GAMELOOP_QUIT);
         }
 
         for (int step = 0; step < steps; step++) {
             if (state == G_STATE_GAMEOVER) {
                 display_unlock();
-                clear_gameloop(game);
-                free(game);
-                return 2;
+                return gameloop_leave(game, player_assist, GAMELOOP_TITLE);
 
             } else if (state == G_STATE_QUIT_NOW) {
                 display_unlock();
-                clear_gameloop(game);
-                free(game);
-                return 1;
+                return gameloop_leave(game, player_assist, GAMELOOP_QUIT);
             }
 
             /*
@@ -3044,6 +3201,15 @@ static int gameloop(int starting_level) {
              * many steps this frame runs.
              */
             get_keys(&key_state);
+
+            /*
+             * As in the original, a key pressed during a demo, or the table
+             * after it, starts a game; closing the window still quits.
+             */
+            if (g_demo_active && !key_state.quit && key_state.pressed) {
+                display_unlock();
+                return gameloop_leave(game, player_assist, GAMELOOP_START_GAME);
+            }
 
             state = game_state_step(game, map, &key_state, state);
         }
@@ -3083,8 +3249,12 @@ static int game_shutdown(void) {
     return 0;
 }
 
-int game_main(int is_windowed, int starting_level) {
+int game_main(int is_windowed, int starting_level, int record_demo) {
     int ret = 0;
+    /* A recording starts on the level right away, with no title screen. */
+    int skip_intro = (record_demo > 0);
+
+    g_record_number = record_demo;
     int fullscreen;
     const int windowed_scale = 3;
 
@@ -3207,19 +3377,30 @@ int game_main(int is_windowed, int starting_level) {
     soundfx_set_volume(g_soundfx, g_config.volume, VOLUME_FULL);
 
     while (1) {
-        if (!start_intro()) {
+        int intro = skip_intro ? INTRO_START : start_intro();
+
+        skip_intro = 0;
+        if (intro == INTRO_QUIT) {
             return game_shutdown();
         }
 
-        ret = gameloop(starting_level);
+        if (intro == INTRO_DEMO) {
+            /* The original picks one of its demos at random, so does this. */
+            ret = gameloop(0, g_attract_demos[SDL_rand(ATTRACT_DEMO_COUNT)]);
+        } else {
+            ret = gameloop(starting_level, 0);
+        }
         printf("game-loop finished with ret-code: %d \n", ret);
 
         /*
-         * ret 1 is the player quitting. ret 2 is game over: fall through and
-         * show the intro again for a new game.
+         * GAMELOOP_TITLE is the end of a game or of a demo: the title screen
+         * comes back. A key during a demo starts a game straight away.
          */
-        if (ret == 1) {
+        if (ret == GAMELOOP_QUIT) {
             return game_shutdown();
+        }
+        if (ret == GAMELOOP_START_GAME) {
+            skip_intro = 1;
         }
     }
 }

@@ -28,6 +28,9 @@ static void sigseg_handler(int sig) {
 static void usage(void) {
     printf("-w             start windowed \n");
     printf("-l <level>     start in level (1 to %d) \n", TOTAL_LEVELS);
+#if defined(DD_DEV_SHORTCUTS)
+    printf("-record <n>    record the game into res/demos/demo<n>.dav \n");
+#endif
     printf("\n");
     printf("Move with WASD (W jumps, S climbs down), the arrow keys work too. \n");
     printf("Space shoots, J is the jetpack. \n");
@@ -43,6 +46,7 @@ static void usage(void) {
 int main(int argc, char **argv) {
     int is_windowed = 0;
     int level = 1;
+    int record_demo = 0;
 
 #if defined LINUX || __linux__ || _LINUX
     signal(SIGSEGV, sigseg_handler);
@@ -78,6 +82,24 @@ int main(int argc, char **argv) {
             argc--;
             argv++;
 
+#if defined(DD_DEV_SHORTCUTS)
+        /*
+         * Development builds: records the game into res/demos/demo<n>.dav, in
+         * the original's demo format, starting on the -l level. Use the
+         * keyboard: a demo has one up, so the pad's up, which only climbs,
+         * would play back as a jump.
+         */
+        } else if (strcmp(argv[0], "-record") == 0) {
+            argc--;
+            argv++;
+            if (argc < 1 || atoi(argv[0]) < 1) {
+                usage();
+                return 1;
+            }
+            record_demo = atoi(argv[0]);
+            argc--;
+            argv++;
+#endif
 
         } else {
             usage();
@@ -85,5 +107,5 @@ int main(int argc, char **argv) {
         }
     }
 
-    return game_main(is_windowed, level);
+    return game_main(is_windowed, level, record_demo);
 }
