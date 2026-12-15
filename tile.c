@@ -63,6 +63,10 @@ static void tile_create_frail(tile_t *t, int sprite, int x, int y, int width, in
     t->sprites[0] = sprite;
     t->sprites[1] = 0;
     t->sprite_idx = 0;
+    t->collision_dx = 0;
+    t->collision_dy = 0;
+    t->collision_dw = 0;
+    t->collision_dh = 0;
 
     t->mod = MOSS;
 

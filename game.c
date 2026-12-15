@@ -2739,12 +2739,15 @@ static int gameloop_leave(game_context_t *game, int assist, int ret) {
  */
 static int gameloop(int starting_level, int demo_number) {
     game_context_t* game;
-    tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT];
+    /* Zeroed, like every state struct: a tile kind that sets fewer fields reads 0, not junk. */
+    static tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT];
     keys_state_t key_state = {0};
     int player_assist = g_assist;
 
     int state = G_STATE_NONE;
     frame_pacer_t pacer;
+
+    memset(map, 0, sizeof(map));
 
     if (demo_number > 0) {
         if (demo_load(&g_demo, demo_number) != 0) {
