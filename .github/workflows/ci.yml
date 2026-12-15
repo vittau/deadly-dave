@@ -74,11 +74,24 @@ jobs:
       - name: Run the tests
         working-directory: tests
         run: |
-          for t in test_display test_filter test_config test_highscore test_invfreq test_demo test_pacer; do
+          for t in test_display test_filter test_config test_highscore test_invfreq test_demo test_pacer test_trace; do
             echo "::group::$t"
             ./$t
             echo "::endgroup::"
           done
+
+      # Plays the original's five demos with no clock and checks every step
+      # against tests/demos/*.trace, what the original does in them. Takes
+      # about two seconds; the 15 second cap is part of the test.
+      - name: Check the demos against the original
+        env:
+          SDL_VIDEO_DRIVER: dummy
+          SDL_AUDIO_DRIVER: dummy
+        timeout-minutes: 2
+        run: |
+          start=$(date +%s)
+          for n in 1 2 3 4 5; do timeout 15 ./ddave -verify-demo "$n"; done
+          test $(( $(date +%s) - start )) -lt 15
 
       - name: Run the tests under ASan and UBSan
         working-directory: tests
@@ -89,7 +102,7 @@ jobs:
           make clean
           make EXTRA_CFLAGS="-Werror -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" \
                EXTRA_LDFLAGS="-fsanitize=address,undefined"
-          for t in test_display test_filter test_config test_highscore test_invfreq test_demo test_pacer; do
+          for t in test_display test_filter test_config test_highscore test_invfreq test_demo test_pacer test_trace; do
             echo "::group::$t"
             ./$t
             echo "::endgroup::"
@@ -107,11 +120,21 @@ jobs:
       - name: Build the game
         run: make EXTRA_CFLAGS=-Werror
 
+      - name: Check the demos against the original
+        env:
+          SDL_VIDEO_DRIVER: dummy
+          SDL_AUDIO_DRIVER: dummy
+        timeout-minutes: 2
+        run: |
+          start=$(date +%s)
+          for n in 1 2 3 4 5; do ./ddave -verify-demo "$n"; done
+          test $(( $(date +%s) - start )) -lt 15
+
       - name: Build and run the tests
         run: |
           make -C tests EXTRA_CFLAGS=-Werror
           cd tests
-          for t in test_display test_filter test_config test_highscore test_invfreq test_demo test_pacer; do
+          for t in test_display test_filter test_config test_highscore test_invfreq test_demo test_pacer test_trace; do
             echo "::group::$t"
             ./$t
             echo "::endgroup::"

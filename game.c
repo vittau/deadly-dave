@@ -21,6 +21,7 @@
 #include "game.h"
 #include "config.h"
 #include "demo.h"
+#include "trace.h"
 #include "display.h"
 #include "filter.h"
 #include "highscore.h"
@@ -140,6 +141,134 @@ static const int g_attract_demos[] = { 1, 2, 3, 4, 5 };
 static int g_record_number;
 static int g_recording;
 static demo_recorder_t g_recorder;
+
+#if defined(DD_DEV_SHORTCUTS)
+/*
+ * -verify-demo (a development build only, see main.c): demo number is played
+ * with no title, no clock and no end screens, and every step is checked
+ * against tests/demos/demo<number>.trace, what the original does in the same
+ * demo (see trace.h). The original's line N is its state after N passes of its
+ * main loop, which is this port's state when it reads demo frame N + 1.
+ */
+typedef struct demo_verify_struct {
+    int number;
+    char *data;
+    char **lines;
+    int count;
+    int reads;
+    int failed;
+} demo_verify_t;
+static demo_verify_t g_verify;
+
+static int demo_verify_load(int number) {
+    char path[64];
+    size_t size;
+    int capacity = 0;
+
+    snprintf(path, sizeof(path), "tests/demos/demo%d.trace", number);
+    g_verify.data = (char *)SDL_LoadFile(path, &size);
+    if (g_verify.data == NULL) {
+        printf("verify: cannot read %s \n", path);
+        return -1;
+    }
+    for (size_t i = 0; i < size; i++) {
+        capacity += (g_verify.data[i] == '\n');
+    }
+    g_verify.lines = calloc((size_t)capacity + 1, sizeof(char *));
+    if (g_verify.lines == NULL) {
+        return -1;
+    }
+    for (char *line = g_verify.data; line < g_verify.data + size; ) {
+        char *end = memchr(line, '\n', (size_t)(g_verify.data + size - line));
+
+        if (end == NULL) {
+            end = g_verify.data + size;
+        }
+        *end = '\0';
+        if (end > line && end[-1] == '\r') {
+            end[-1] = '\0';
+        }
+        if (line[0] != '#' && line[0] != '\0') {
+            g_verify.lines[g_verify.count++] = line;
+        }
+        line = end + 1;
+    }
+    g_verify.number = number;
+    return 0;
+}
+
+static void demo_verify_free(void) {
+    free(g_verify.lines);
+    SDL_free(g_verify.data);
+    memset(&g_verify, 0, sizeof(g_verify));
+}
+
+/*
+ * Checks the game as it reads a demo frame (finished: the demo has run out).
+ * Returns 1 to go on, 0 once the run is over, matched or not.
+ */
+static int demo_verify_step(game_context_t *game, int finished) {
+    trace_state_t state;
+    char line[TRACE_LINE_MAX];
+    int index = g_verify.reads++ - 1;
+
+    if (index < 0) {
+        return 1;
+    }
+    if (index >= g_verify.count) {
+        printf("verify: demo %d runs past the original's %d steps \n", g_verify.number, g_verify.count);
+        g_verify.failed = 1;
+        return 0;
+    }
+
+    memset(&state, 0, sizeof(state));
+    state.level = (int)game->level;
+    state.x = game->dave->tile->x;
+    state.y = game->dave->tile->y;
+    state.flags = game->dave->flags;
+    for (int i = 0; i < MAX_MONSTERS; i++) {
+        monster_t *monster = game->monsters[i];
+
+        if (monster == NULL) {
+            continue;
+        }
+        if (monster->is_alive(monster) && state.monster_count < TRACE_MAX_POINTS) {
+            state.monsters[state.monster_count][0] = monster->tile->x;
+            state.monsters[state.monster_count][1] = monster->tile->y;
+            state.monster_count++;
+        }
+        if (monster->plasma != NULL && state.shot_count < TRACE_MAX_POINTS) {
+            state.shots[state.shot_count][0] = monster->plasma->tile->x;
+            state.shots[state.shot_count][1] = monster->plasma->tile->y;
+            state.shot_count++;
+        }
+    }
+    if (game->bullet != NULL && state.shot_count < TRACE_MAX_POINTS) {
+        state.shots[state.shot_count][0] = game->bullet->tile->x;
+        state.shots[state.shot_count][1] = game->bullet->tile->y;
+        state.shot_count++;
+    }
+    trace_format(&state, line, sizeof(line));
+
+    if (strcmp(line, g_verify.lines[index]) != 0) {
+        printf("verify: demo %d differs from the original at step %d \n  original: %s \n  port:     %s \n",
+            g_verify.number, index + 1, g_verify.lines[index], line);
+        g_verify.failed = 1;
+        return 0;
+    }
+    if (finished) {
+        if (index + 1 != g_verify.count) {
+            printf("verify: demo %d ends after %d steps, the original's after %d \n",
+                g_verify.number, index + 1, g_verify.count);
+            g_verify.failed = 1;
+        } else {
+            printf("verify: demo %d matches the original for all %d steps \n", g_verify.number, g_verify.count);
+        }
+        return 0;
+    }
+    return 1;
+}
+#endif
 /*
  * The original's title waits 200 loops of 6 frames for a key before it plays
  * a demo, one of its frames being one 14 ms step here: about 17 seconds.
@@ -1820,7 +1949,14 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
         int alive = !game->dave->on_fire &&
             game->dave->state != DAVE_STATE_BURNING && game->dave->state != DAVE_STATE_DEAD;
 
-        if (!demo_next(&g_demo, alive, &input)) {
+        int more = demo_next(&g_demo, alive, &input);
+
+#if defined(DD_DEV_SHORTCUTS)
+        if (g_verify.number > 0 && !demo_verify_step(game, !more)) {
+            return G_STATE_QUIT_NOW;
+        }
+#endif
+        if (!more) {
             return game_end_run(game, 0);
         }
         keys->left = input.left;
@@ -2878,8 +3014,18 @@ static int gameloop(int starting_level, int demo_number) {
          * the FPS LIMIT budget for it. Everything below runs once per frame,
          * the state machine runs once per step.
          */
-        int steps = pacer_begin_frame(&pacer, g_config.fps_limit);
+        int steps;
 
+#if defined(DD_DEV_SHORTCUTS)
+        /*
+         * A check runs as fast as it can: no clock to wait for, and only a
+         * frame on the screen now and then, presenting being most of a step.
+         */
+        if (g_verify.number > 0) {
+            steps = 256;
+        } else
+#endif
+        steps = pacer_begin_frame(&pacer, g_config.fps_limit);
         if (steps == 0) {
             /*
              * The screen refreshes faster than the 14 ms step and none came
@@ -2966,7 +3112,7 @@ static int game_shutdown(void) {
     return 0;
 }
 
-int game_main(int is_windowed, int starting_level, int record_demo) {
+int game_main(int is_windowed, int starting_level, int record_demo, int verify_demo) {
     int ret = 0;
     /* A recording starts on the level right away, with no title screen. */
     int skip_intro = (record_demo > 0);
@@ -2990,6 +3136,16 @@ int game_main(int is_windowed, int starting_level, int record_demo) {
     config_load(&g_config);
     highscore_load(&g_highscores);
     fullscreen = is_windowed ? 0 : g_config.fullscreen;
+#if defined(DD_DEV_SHORTCUTS)
+    /* A check is the game alone: no filter to build, no refresh to wait for. Not saved. */
+    if (verify_demo > 0) {
+        g_config.filter = FILTER_OFF;
+        g_config.vsync = 0;
+        fullscreen = 0;
+    }
+#else
+    (void)verify_demo;
+#endif
 
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         printf("Failed to initialize SDL audio. Error: (%s) \n", SDL_GetError());
@@ -3092,6 +3248,20 @@ int game_main(int is_windowed, int starting_level, int record_demo) {
         return game_shutdown();
     }
     soundfx_set_volume(g_soundfx, g_config.volume, VOLUME_FULL);
+
+#if defined(DD_DEV_SHORTCUTS)
+    if (verify_demo > 0) {
+        int failed = 1;
+
+        if (demo_verify_load(verify_demo) == 0) {
+            gameloop(0, verify_demo);
+            failed = g_verify.failed || g_verify.reads == 0;
+        }
+        demo_verify_free();
+        game_shutdown();
+        return failed ? 1 : 0;
+    }
+#endif
 
     while (1) {
         int intro = skip_intro ? INTRO_START : start_intro();

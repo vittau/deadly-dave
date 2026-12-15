@@ -49,7 +49,7 @@ endif()
 
 set(DEADLY_DAVE_SOURCES "main.c" "game.c" "config.c" "demo.c" "highscore.c" "input.c" "display.c" "filter.c"
     "composite.c" "ntsc.c" "invfreq.c" "pacer.c" "monster.c" "plasma.c" "tile.c" "dave.c" "soundfx.c"
-    "bullet.c")
+    "bullet.c" "trace.c")
 if (WIN32)
   list(APPEND DEADLY_DAVE_SOURCES "${DEADLY_DAVE_RC}")
 endif()

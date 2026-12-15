@@ -185,5 +185,9 @@ typedef struct game_assets {
  * record_demo is 0, or (a development build's -record) the number of the demo
  * the first game is recorded into, res/demos/demo<record_demo>.dav.
  */
-int game_main(int is_windowed, int starting_level, int record_demo);
+/*
+ * verify_demo (a development build only, 0 otherwise) plays that demo and
+ * checks it against the original's trace, returning 0 if every step matched.
+ */
+int game_main(int is_windowed, int starting_level, int record_demo, int verify_demo);
 #endif

@@ -11,7 +11,7 @@ LDFLAGS += `pkg-config --libs sdl3`
 LDFLAGS += -lm
 INCS = -I ../include/
 
-all: test_config test_highscore test_invfreq test_monster test_display test_filter test_demo test_pacer
+all: test_config test_highscore test_invfreq test_monster test_display test_filter test_demo test_pacer test_trace
 
 test_config: test_config.c ../config.c
 	$(CC) test_config.c ../config.c $(INCS) $(CFLAGS) -o test_config $(LDFLAGS)
@@ -23,6 +23,10 @@ test_highscore: test_highscore.c ../highscore.c ../config.c
 # Reads ../res/demos, so it runs from tests/ like the others.
 test_demo: test_demo.c ../demo.c
 	$(CC) test_demo.c ../demo.c $(INCS) $(CFLAGS) -o test_demo $(LDFLAGS)
+
+# Pure: the line -verify-demo checks a step with.
+test_trace: test_trace.c ../trace.c
+	$(CC) test_trace.c ../trace.c $(INCS) $(CFLAGS) -o test_trace $(LDFLAGS)
 
 # pacer.c asks display.c for the refresh rate, which brings the filters along.
 test_pacer: test_pacer.c ../pacer.c ../display.c ../filter.c ../composite.c ../ntsc.c

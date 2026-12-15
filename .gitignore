@@ -12,6 +12,7 @@ tests/test_config
 tests/test_highscore
 tests/test_demo
 tests/test_pacer
+tests/test_trace
 # Written by test_invfreq.
 tests/out.raw
 *.dSYM/
@@ -21,3 +22,4 @@ out/**
 original/
 
 .DS_Store
+__pycache__/

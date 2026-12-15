@@ -48,7 +48,7 @@ except the icons.
   line). It is pure and links only
   `filter.c`, `composite.c` and `ntsc.c`.
 - `test_display`, `test_filter`, `test_config`, `test_highscore`, `test_demo`,
-  `test_pacer` and `test_invfreq` (which writes `out.raw` into `tests/`,
+  `test_pacer`, `test_trace` and `test_invfreq` (which writes `out.raw` into `tests/`,
   gitignored) run headless, and `.github/workflows/ci.yml` runs them on every
   push, on Linux and macOS, and once more on Linux under ASan and UBSan. They
   are leak free and sanitizer clean; keep them so. `test_monster` opens a
@@ -57,6 +57,26 @@ except the icons.
   end byte, the original's button counter, a recording played back frame for
   frame, and that every `res/demos/demoN.dav` reads to its last byte. It reads
   `../res/demos`, so run it from `tests/` like the others.
+- `./tests/test_trace` checks `trace.c`, the line a step of a demo is
+  written as (sorted monsters and shots, the flags in hex, a refusal instead
+  of a line cut short), and that every line of `tests/demos/*.trace` comes
+  back the same through it.
+- The demos against the original: a development build's `-verify-demo <n>`
+  plays demo n windowed, with no title, no clock and a frame shown every 256
+  steps, and checks every step (level, Dave's x, y and flags, the monsters in
+  play and the shots in flight) against `tests/demos/demo<n>.trace`, what
+  `UNPACKED_DAVE.EXE` does in the same demo; it prints the first step that
+  differs, both ways, and exits 1. The five take about two seconds, and the CI
+  runs them on Linux and macOS (`SDL_VIDEO_DRIVER=dummy
+  SDL_AUDIO_DRIVER=dummy`) and fails if they take 15 seconds or more; keep it
+  that fast. Run it after touching `dave.c`, `monster.c`, `plasma.c`,
+  `bullet.c`, `tile_at()` or the order of `game_level()`.
+- The traces are written by `scripts/trace-original/trace_demo.py <n>
+  <out>`, which runs the original (from `original/`, gitignored) headless in a
+  small 8086 interpreter (`emu.py`, `dos.py`; needs `pip install capstone`)
+  and takes 10 to 50 seconds a demo. `--dav file.dav` plays a recording of
+  this port's (`-record`) in the original instead, to check any level. Do not
+  hand-edit the traces.
 - `./tests/test_pacer` checks `pacer.c`'s pure half (`pacer_budget_ns()`,
   `pacer_account()`): the FPS LIMIT budgets, that a second of frames at any
   rate runs the 71 steps a second holds, a short frame carrying its time, a

@@ -19,11 +19,13 @@ H_FILES += include/ntsc.h
 H_FILES += include/plasma.h
 H_FILES += include/soundfx.h
 H_FILES += include/tile.h
+H_FILES += include/trace.h
 
 C_FILES := main.c
 C_FILES += game.c
 C_FILES += config.c
 C_FILES += demo.c
+C_FILES += trace.c
 C_FILES += highscore.c
 C_FILES += input.c
 C_FILES += display.c

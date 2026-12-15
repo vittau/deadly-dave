@@ -30,6 +30,7 @@ static void usage(void) {
     printf("-l <level>     start in level (1 to %d) \n", TOTAL_LEVELS);
 #if defined(DD_DEV_SHORTCUTS)
     printf("-record <n>    record the game into res/demos/demo<n>.dav \n");
+    printf("-verify-demo <n>  play demo n and check it against tests/demos/demo<n>.trace \n");
 #endif
     printf("\n");
     printf("Move with WASD (W jumps, S climbs down), the arrow keys work too. \n");
@@ -47,6 +48,7 @@ int main(int argc, char **argv) {
     int is_windowed = 0;
     int level = 1;
     int record_demo = 0;
+    int verify_demo = 0;
 
 #if defined LINUX || __linux__ || _LINUX
     signal(SIGSEGV, sigseg_handler);
@@ -99,6 +101,23 @@ int main(int argc, char **argv) {
             record_demo = atoi(argv[0]);
             argc--;
             argv++;
+
+        /*
+         * Development builds: plays demo n as fast as it goes, windowed, and
+         * checks every step against what the original does in it; the exit
+         * code is 0 if all of them matched. The CI runs it on all five.
+         */
+        } else if (strcmp(argv[0], "-verify-demo") == 0) {
+            argc--;
+            argv++;
+            if (argc < 1 || atoi(argv[0]) < 1) {
+                usage();
+                return 1;
+            }
+            verify_demo = atoi(argv[0]);
+            is_windowed = 1;
+            argc--;
+            argv++;
 #endif
 
         } else {
@@ -107,5 +126,5 @@ int main(int argc, char **argv) {
         }
     }
 
-    return game_main(is_windowed, level, record_demo);
+    return game_main(is_windowed, level, record_demo, verify_demo);
 }
