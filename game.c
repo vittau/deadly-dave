@@ -51,7 +51,17 @@ static config_t g_config = {
     1,                        /* MODE: full screen */
     DISPLAY_SCALE_PIXEL_PERFECT, /* SCALING: crisp, whole number pixels */
     VIDEO_MODE_VGA,           /* VIDEO MODE: the VGA artwork */
-    SCROLLING_ORIGINAL        /* SCROLLING: a screen at a time, as the original */
+    SCROLLING_ORIGINAL,       /* SCROLLING: a screen at a time, as the original */
+    VOLUME_FULL,              /* VOLUME: the level the game always played at */
+    1,                        /* RUMBLE: on, it does nothing without a pad */
+    {                         /* the keys, see config.h; WASD with the arrows */
+        { SDL_SCANCODE_A, SDL_SCANCODE_LEFT },     /* KEY_ACTION_LEFT    */
+        { SDL_SCANCODE_D, SDL_SCANCODE_RIGHT },    /* KEY_ACTION_RIGHT   */
+        { SDL_SCANCODE_W, SDL_SCANCODE_UP },       /* KEY_ACTION_UP      */
+        { SDL_SCANCODE_S, SDL_SCANCODE_DOWN },     /* KEY_ACTION_DOWN    */
+        { SDL_SCANCODE_SPACE, SDL_SCANCODE_LCTRL },/* KEY_ACTION_FIRE    */
+        { SDL_SCANCODE_J, 0 }                      /* KEY_ACTION_JETPACK */
+    }
 };
 static const char *g_fps_limit_labels[FPS_LIMIT_COUNT] = {
     "30", "60", "120", "REFRESH", "UNLIMITED"
@@ -68,6 +78,10 @@ static const char *g_video_mode_labels[VIDEO_MODE_COUNT] = {
 /* Pause menu SCROLLING row: matches config.h's SCROLLING_* order. */
 static const char *g_scrolling_labels[SCROLLING_COUNT] = {
     "ORIGINAL", "SMOOTH"
+};
+/* Pause menu VOLUME row, VOLUME_OFF to VOLUME_FULL. The font has no '%'. */
+static const char *g_volume_labels[VOLUME_COUNT] = {
+    "OFF", "25", "50", "75", "100"
 };
 /* Where each VIDEO MODE's artwork is, under res/. */
 static const char *g_video_mode_dirs[VIDEO_MODE_COUNT] = {
@@ -103,6 +117,8 @@ static highscore_table_t g_highscores;
 
 /* Defined further down, alongside the other keyboard shortcut handling. */
 static void toggle_fullscreen(void);
+/* Defined further down, alongside the rest of the controller handling. */
+static void gamepad_rumble(uint16_t low, uint16_t high, uint32_t ms);
 static void toggle_scale_mode(void);
 /* Defined further down, alongside the rest of the level HUD drawing. */
 static void draw_level_frame(game_context_t *game);
@@ -527,10 +543,12 @@ static void draw_score(int score) {
 #define PAUSE_OPTION_VIDEO   4
 #define PAUSE_OPTION_FILTERS   5
 #define PAUSE_OPTION_SCROLLING 6
-#define PAUSE_OPTION_ASSISTS   7
-#define PAUSE_OPTION_WARP      8
-#define PAUSE_OPTION_QUIT      9
-#define PAUSE_OPTION_COUNT     10
+#define PAUSE_OPTION_VOLUME    7
+#define PAUSE_OPTION_RUMBLE    8
+#define PAUSE_OPTION_ASSISTS   9
+#define PAUSE_OPTION_WARP      10
+#define PAUSE_OPTION_QUIT      11
+#define PAUSE_OPTION_COUNT     12
 
 static void pause_menu_option_text(game_context_t *game, int option, char *out, size_t out_size) {
     switch (option) {
@@ -555,6 +573,12 @@ static void pause_menu_option_text(game_context_t *game, int option, char *out, 
         break;
     case PAUSE_OPTION_SCROLLING:
         snprintf(out, out_size, "SCROLLING: %s", g_scrolling_labels[g_config.scrolling]);
+        break;
+    case PAUSE_OPTION_VOLUME:
+        snprintf(out, out_size, "VOLUME: %s", g_volume_labels[g_config.volume]);
+        break;
+    case PAUSE_OPTION_RUMBLE:
+        snprintf(out, out_size, "RUMBLE: %s", g_config.rumble ? "ON" : "OFF");
         break;
     case PAUSE_OPTION_ASSISTS:
         snprintf(out, out_size, "ASSISTS: %s", g_assist_labels[g_assist]);
@@ -637,6 +661,17 @@ static int pause_menu_apply_option(game_context_t *game, tile_t *map, int option
         game->scroll_remaining = 0;
         config_save(&g_config);
         break;
+    case PAUSE_OPTION_VOLUME:
+        g_config.volume = (g_config.volume + 1) % VOLUME_COUNT;
+        soundfx_set_volume(g_soundfx, g_config.volume, VOLUME_FULL);
+        config_save(&g_config);
+        break;
+    case PAUSE_OPTION_RUMBLE:
+        g_config.rumble = !g_config.rumble;
+        config_save(&g_config);
+        /* A short buzz says it is on, on the pad that will do it. */
+        gamepad_rumble(0x4000, 0x4000, 120);
+        break;
     case PAUSE_OPTION_ASSISTS:
         /* Not saved on purpose: a new launch always starts without assists. */
         g_assist = (g_assist + 1) % ASSIST_COUNT;
@@ -665,12 +700,13 @@ static void draw_pause_menu(game_context_t *game) {
     int offset = display_center_offset();
     /*
      * 26 columns hold the longest row, "ASSISTS: INFINITE LIVES", with the 18
-     * pixel indent the rows are drawn at; 15 rows hold the title and the ten
-     * rows, which are 10 pixels apart and start 18 pixels down, so the last one
-     * clears the bottom edge by as much as it did when there were seven.
+     * pixel indent the rows are drawn at; 18 rows (144 pixels, the 150 pixel
+     * scene less 6) hold the title and the twelve rows, which are 10 pixels
+     * apart and start 18 pixels down, so the last one ends 10 pixels above the
+     * bottom edge of the box.
      */
     const int columns = 26;
-    const int rows = 15;
+    const int rows = 18;
     const int first_row = 18;
     int box_x = offset + ((DISPLAY_BASE_WIDTH - (columns * 8)) / 2);
     int box_y = DISPLAY_SCENE_TOP + (((DISPLAY_SCENE_BOTTOM - DISPLAY_SCENE_TOP) - (rows * 8)) / 2);
@@ -735,6 +771,8 @@ static int game_wants_pause(game_context_t *game, keys_state_t *keys) {
  */
 static int game_pause_menu(game_context_t *game, tile_t *map, keys_state_t *keys, int stay_state,
         int resume_state, int is_warp) {
+    int up_level;
+    int down_level;
     int up_edge;
     int down_edge;
     int confirm_level;
@@ -758,10 +796,13 @@ static int game_pause_menu(game_context_t *game, tile_t *map, keys_state_t *keys
         return resume_state;
     }
 
-    up_edge = keys->climb_up && !game->pause_prev_up;
-    down_edge = keys->down && !game->pause_prev_down;
-    game->pause_prev_up = keys->climb_up;
-    game->pause_prev_down = keys->down;
+    /* The arrows always move the cursor, whatever keys up and down are bound to. */
+    up_level = keys->climb_up || keys->menu_up;
+    down_level = keys->down || keys->menu_down;
+    up_edge = up_level && !game->pause_prev_up;
+    down_edge = down_level && !game->pause_prev_down;
+    game->pause_prev_up = up_level;
+    game->pause_prev_down = down_level;
 
     if (up_edge) {
         game->pause_selected = (game->pause_selected + PAUSE_OPTION_COUNT - 1) % PAUSE_OPTION_COUNT;
@@ -1053,6 +1094,18 @@ static void gamepad_open(void) {
     SDL_free(ids);
 }
 
+/*
+ * The RUMBLE row: a buzz on the pad, if there is one and the row is on. low is
+ * the heavy motor, high the light one, as SDL_RumbleGamepad() takes them; a pad
+ * without motors just says no, which is not worth a message.
+ */
+static void gamepad_rumble(uint16_t low, uint16_t high, uint32_t ms) {
+    if (g_gamepad == NULL || !g_config.rumble) {
+        return;
+    }
+    SDL_RumbleGamepad(g_gamepad, low, high, ms);
+}
+
 static void gamepad_update(keys_state_t *state) {
     Sint16 x, y;
 
@@ -1122,28 +1175,53 @@ static void gamepad_event(SDL_Event *event, keys_state_t *state) {
     }
 }
 
+/* Whether one of the keys config.ini binds to `action` is down. */
+static int key_action_held(const bool *keystate, int action) {
+    for (int i = 0; i < KEYS_PER_ACTION; i++) {
+        int scancode = g_config.keys[action][i];
+
+        if (scancode > SDL_SCANCODE_UNKNOWN && scancode < SDL_SCANCODE_COUNT && keystate[scancode]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Whether `scancode` is one of the keys bound to `action`. */
+static int key_action_is(SDL_Scancode scancode, int action) {
+    for (int i = 0; i < KEYS_PER_ACTION; i++) {
+        if (g_config.keys[action][i] != SDL_SCANCODE_UNKNOWN &&
+                g_config.keys[action][i] == (int)scancode) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void get_keys(keys_state_t* state) {
     SDL_Event event;
 
     /*
-     * WASD, with the arrow keys kept as an alternative. W is jump, S climbs
-     * down and the space bar shoots, Ctrl still does too.
+     * The keys config.ini binds, WASD and the arrows unless it says otherwise:
+     * up jumps, down climbs down, the space bar shoots and Ctrl does too.
      */
     const bool *keystate = SDL_GetKeyboardState(NULL);
-    state->right      = (keystate[SDL_SCANCODE_RIGHT] != 0 || keystate[SDL_SCANCODE_D] != 0) ? 1 : 0;
-    state->left       = (keystate[SDL_SCANCODE_LEFT]  != 0 || keystate[SDL_SCANCODE_A] != 0) ? 1 : 0;
-    state->jump       = (keystate[SDL_SCANCODE_UP]    != 0 || keystate[SDL_SCANCODE_W] != 0) ? 1 : 0;
-    state->down       = (keystate[SDL_SCANCODE_DOWN]  != 0 || keystate[SDL_SCANCODE_S] != 0) ? 1 : 0;
+    state->right      = key_action_held(keystate, KEY_ACTION_RIGHT);
+    state->left       = key_action_held(keystate, KEY_ACTION_LEFT);
+    state->jump       = key_action_held(keystate, KEY_ACTION_UP);
+    state->down       = key_action_held(keystate, KEY_ACTION_DOWN);
     state->escape     = (keystate[SDL_SCANCODE_ESCAPE] != 0) ? 1 : 0;
-    state->fire       = (keystate[SDL_SCANCODE_SPACE] != 0 || keystate[SDL_SCANCODE_LCTRL] != 0) ? 1 : 0;
+    state->fire       = key_action_held(keystate, KEY_ACTION_FIRE);
     state->space      = (keystate[SDL_SCANCODE_SPACE] != 0) ? 1 : 0;
     state->key_y      = (keystate[SDL_SCANCODE_Y] != 0) ? 1 : 0;
     state->key_n      = (keystate[SDL_SCANCODE_N] != 0) ? 1 : 0;
     /*
      * Up without jumping, see keys_state_t: the pause menu points its cursor
-     * with it too, so Up/W move it there without also being read as jump.
+     * with it too, so the up keys move it there without also being read as jump.
      */
-    state->climb_up   = (keystate[SDL_SCANCODE_UP] != 0 || keystate[SDL_SCANCODE_W] != 0) ? 1 : 0;
+    state->climb_up   = key_action_held(keystate, KEY_ACTION_UP);
+    state->menu_up    = (keystate[SDL_SCANCODE_UP] != 0) ? 1 : 0;
+    state->menu_down  = (keystate[SDL_SCANCODE_DOWN] != 0) ? 1 : 0;
 
     state->jetpack = 0;
     /* Enter is otherwise only ever raised by the KEY_DOWN case below or a gamepad event. */
@@ -1189,7 +1267,7 @@ static void get_keys(keys_state_t* state) {
                 state->pressed = 1;
             }
             /* Edge triggered: the jetpack is a toggle, holding the key is not meant to flip it. */
-            if (event.key.scancode == SDL_SCANCODE_J && is_repeat == 0) {
+            if (key_action_is(event.key.scancode, KEY_ACTION_JETPACK) && is_repeat == 0) {
                 state->jetpack = 1;
             }
             if (event.key.scancode == SDL_SCANCODE_RETURN && is_repeat == 0) {
@@ -1968,6 +2046,7 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
                 map[idx].sprites[0] = 0;
                 game_add_score(game, map[idx].score_value);
                 g_soundfx->play(g_soundfx, TUNE_GOT_TROPHY);
+                gamepad_rumble(0x3000, 0x6000, 150);
 
             } else if (map[idx].mod == GUN) {
                 game->dave->has_gun = 1;
@@ -2075,6 +2154,15 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
             }
         }
     }
+
+    /*
+     * Whatever set Dave alight (fire, a monster, a plasma), the pad feels it
+     * once, on the step it happened.
+     */
+    if (game->dave->on_fire && !game->dave_was_on_fire) {
+        gamepad_rumble(0xC000, 0xFFFF, 400);
+    }
+    game->dave_was_on_fire = game->dave->on_fire;
 
     clear_screen();
     draw_scrollable_area(game, map);
@@ -3034,6 +3122,7 @@ int game_main(int is_windowed, int starting_level) {
         printf("Failed to create the sound effects. \n");
         return game_shutdown();
     }
+    soundfx_set_volume(g_soundfx, g_config.volume, VOLUME_FULL);
 
     while (1) {
         if (!start_intro()) {

@@ -30,10 +30,12 @@
 #define CONFIG_NAME "config.ini"
 
 #define CONFIG_HEADER \
-    "# Deadly Dave settings. Delete this file to go back to the defaults.\n"
+    "# Deadly Dave settings. Delete this file to go back to the defaults.\n" \
+    "# The key_ lines take up to two SDL key names each, comma separated,\n" \
+    "# e.g. key_fire=Space,Left Ctrl.\n"
 
-/* The header and the seven short lines fit in this with room to spare. */
-#define CONFIG_BUFFER 256
+/* The header, the nine short lines and the six key lines fit with room to spare. */
+#define CONFIG_BUFFER 1024
 
 /*
  * Cuts the trailing blanks off a line in place, the carriage return a file
@@ -48,6 +50,48 @@ static void config_trim_end(char *text) {
             break;
         }
         text[--length] = '\0';
+    }
+}
+
+const char *const config_key_action_names[KEY_ACTION_COUNT] = {
+    "key_left", "key_right", "key_up", "key_down", "key_fire", "key_jetpack"
+};
+
+/*
+ * Reads a key line's value, a comma separated list of SDL key names, into one
+ * action's slots. A name SDL does not know is skipped on its own, as a bad line
+ * is; a line with no key it knows leaves the action as it was, so it can never
+ * end up with no key at all.
+ */
+static void config_parse_keys(int keys[KEYS_PER_ACTION], char *value) {
+    int parsed[KEYS_PER_ACTION] = {0};
+    int count = 0;
+    char *name = value;
+
+    while (name != NULL && count < KEYS_PER_ACTION) {
+        char *next = strchr(name, ',');
+        SDL_Scancode scancode;
+
+        if (next != NULL) {
+            *next = '\0';
+            next++;
+        }
+        while (*name == ' ' || *name == '\t') {
+            name++;
+        }
+        config_trim_end(name);
+
+        scancode = SDL_GetScancodeFromName(name);
+        if (*name != '\0' && scancode != SDL_SCANCODE_UNKNOWN) {
+            parsed[count++] = (int)scancode;
+        }
+        name = next;
+    }
+
+    if (count > 0) {
+        for (int i = 0; i < KEYS_PER_ACTION; i++) {
+            keys[i] = parsed[i];
+        }
     }
 }
 
@@ -95,6 +139,12 @@ void config_parse(config_t *config, const char *text) {
                 value++;
                 config_trim_end(line);
 
+                for (int action = 0; action < KEY_ACTION_COUNT; action++) {
+                    if (strcmp(line, config_key_action_names[action]) == 0) {
+                        config_parse_keys(config->keys[action], value);
+                    }
+                }
+
                 number = strtol(value, &end, 10);
                 if (end != value) {
                     if (strcmp(line, "vsync") == 0) {
@@ -117,6 +167,11 @@ void config_parse(config_t *config, const char *text) {
                     } else if (strcmp(line, "scrolling") == 0 &&
                             number >= 0 && number < SCROLLING_COUNT) {
                         config->scrolling = (int)number;
+                    } else if (strcmp(line, "volume") == 0 &&
+                            number >= VOLUME_OFF && number < VOLUME_COUNT) {
+                        config->volume = (int)number;
+                    } else if (strcmp(line, "rumble") == 0) {
+                        config->rumble = (number != 0);
                     }
                 }
             }
@@ -143,14 +198,52 @@ int config_format(char *out, int out_size, const config_t *config) {
         "fullscreen=%d\n"
         "scaling=%d\n"
         "video_mode=%d\n"
-        "scrolling=%d\n",
+        "scrolling=%d\n"
+        "volume=%d\n"
+        "rumble=%d\n",
         config->vsync ? 1 : 0, config->fps_limit, config->filter,
         config->fullscreen ? 1 : 0, config->scaling, config->video_mode,
-        config->scrolling);
-
+        config->scrolling, config->volume, config->rumble ? 1 : 0);
     if (length < 0 || length >= out_size) {
         return -1;
     }
+
+    for (int action = 0; action < KEY_ACTION_COUNT; action++) {
+        int written = snprintf(out + length, (size_t)(out_size - length), "%s=",
+            config_key_action_names[action]);
+        int first = 1;
+
+        if (written < 0 || written >= out_size - length) {
+            return -1;
+        }
+        length += written;
+
+        for (int i = 0; i < KEYS_PER_ACTION; i++) {
+            const char *name;
+
+            if (config->keys[action][i] == 0) {
+                continue;
+            }
+            name = SDL_GetScancodeName((SDL_Scancode)config->keys[action][i]);
+            if (name == NULL || *name == '\0') {
+                continue;
+            }
+            written = snprintf(out + length, (size_t)(out_size - length), "%s%s",
+                first ? "" : ",", name);
+            if (written < 0 || written >= out_size - length) {
+                return -1;
+            }
+            length += written;
+            first = 0;
+        }
+
+        if (length + 1 >= out_size) {
+            return -1;
+        }
+        out[length++] = '\n';
+        out[length] = '\0';
+    }
+
     return length;
 }
 

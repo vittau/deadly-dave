@@ -36,6 +36,12 @@ typedef struct soundfx_struct {
 } soundfx_t;
 
 soundfx_t* soundfx_create(void);
+/*
+ * The pause menu's VOLUME row: level 0 (silent) to `levels` (the full level the
+ * tunes are decoded at), applied as the stream's gain, so it takes effect on
+ * the next samples SDL mixes, whatever tune is playing.
+ */
+void soundfx_set_volume(soundfx_t *sfx, int level, int levels);
 void soundfx_destroy(soundfx_t *sfx);
 
 #endif

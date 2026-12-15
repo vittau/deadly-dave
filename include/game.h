@@ -83,6 +83,12 @@ typedef struct keys_state_struct {
      * so the game never goes on playing in a window nobody is looking at.
      */
     int32_t focus_lost;
+    /*
+     * The arrow keys up and down, held, whatever the game's keys are bound to:
+     * the pause menu's cursor always follows them.
+     */
+    int32_t menu_up;
+    int32_t menu_down;
 } keys_state_t;
 
 typedef struct game_context_struct {
@@ -149,6 +155,9 @@ typedef struct game_context_struct {
     int32_t highscore_name_length;
     int32_t highscore_pick;
     int32_t highscore_picking;
+
+    /* Last step's dave->on_fire, so the pad rumbles once when he catches fire. */
+    int32_t dave_was_on_fire;
 } game_context_t;
 
 

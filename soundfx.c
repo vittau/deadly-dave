@@ -624,6 +624,23 @@ soundfx_t* soundfx_create(void) {
     return sfx;
 }
 
+void soundfx_set_volume(soundfx_t *sfx, int level, int levels) {
+    float gain;
+
+    if (sfx == NULL || g_audio_stream == NULL || levels <= 0) {
+        return;
+    }
+    if (level < 0) {
+        level = 0;
+    } else if (level > levels) {
+        level = levels;
+    }
+    gain = (float)level / (float)levels;
+    if (!SDL_SetAudioStreamGain(g_audio_stream, gain)) {
+        printf("Could not set the volume. Error: (%s) \n", SDL_GetError());
+    }
+}
+
 void soundfx_destroy(soundfx_t *sfx)
 {
     if (sfx == NULL) {
