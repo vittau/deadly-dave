@@ -10,6 +10,8 @@ tests/test_display
 tests/test_filter
 tests/test_config
 tests/test_highscore
+# Written by test_invfreq.
+tests/out.raw
 *.dSYM/
 
 out/**

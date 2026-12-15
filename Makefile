@@ -35,8 +35,18 @@ C_FILES += soundfx.c
 
 
 
-CFLAGS = -rdynamic -std=c99 -Wall
+CFLAGS = -std=c99 -Wall
 CFLAGS += $(shell pkg-config --cflags sdl3)
+# This is the development build: it keeps the F10 shortcut to the ending (see
+# game.c). CMake, which the releases use, leaves it out unless it is a Debug build.
+CFLAGS += -DDD_DEV_SHORTCUTS
+# main.c's crash handler prints a backtrace on Linux, and backtrace_symbols_fd()
+# only resolves names of symbols that are exported.
+ifeq ($(UNAME_S),Linux)
+CFLAGS += -rdynamic
+endif
+# Extra flags from the command line, e.g. make EXTRA_CFLAGS=-Werror (the CI does).
+CFLAGS += $(EXTRA_CFLAGS)
 LIBS := $(shell pkg-config --libs sdl3)
 # The Blargg filter and the CGA composite model use sin/cos/pow/exp/sqrt;
 # MSVC has them in its CRT.

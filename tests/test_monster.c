@@ -255,7 +255,7 @@ void load_assets() {
     for (i=0; i<1000; i++) {
         fname[0]='\0';
         strcat(fname, "../res/tiles/tile");
-        sprintf(&file_num[0],"%u",i);
+        snprintf(file_num, sizeof(file_num), "%u", i);
         strcat(fname, file_num);
         strcat(fname, ".bmp");
 

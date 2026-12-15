@@ -11,6 +11,9 @@
 
 #define MAX_MONSTERS 10
 
+/* Levels on disk, res/levels/level1.ddt through level10.ddt. */
+#define TOTAL_LEVELS 10
+
 
 #define G_STATE_NONE              0
 #define G_STATE_LEVEL_START       2
@@ -39,7 +42,8 @@ typedef struct keys_state_struct {
     /*
      * Development shortcut: F10 raises it to jump to the ending screen from
      * wherever the game is, so the last screen does not have to be played to.
-     * Not F11: macOS takes that one for "Show Desktop".
+     * Not F11: macOS takes that one for "Show Desktop". Only a build with
+     * DD_DEV_SHORTCUTS (make, or a CMake Debug build) ever raises it.
      */
     int32_t congrats;
     int32_t jump;

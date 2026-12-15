@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
+#include <string.h>
 
 #if defined LINUX || __linux__ || _LINUX
 #include <execinfo.h>
@@ -26,7 +27,7 @@ static void sigseg_handler(int sig) {
 
 static void usage(void) {
     printf("-w             start windowed \n");
-    printf("-l <level>     start in level \n");
+    printf("-l <level>     start in level (1 to %d) \n", TOTAL_LEVELS);
     printf("\n");
     printf("Move with WASD (W jumps, S climbs down), the arrow keys work too. \n");
     printf("Space shoots, J is the jetpack. \n");
@@ -62,9 +63,21 @@ int main(int argc, char **argv) {
                 usage();
                 return 1;
             }
-            level = atoi(argv[0]);
+            /* A level that does not exist would only fail later, loading a missing file. */
+            {
+                char *end;
+                long number = strtol(argv[0], &end, 10);
+
+                if (end == argv[0] || *end != '\0' || number < 1 || number > TOTAL_LEVELS) {
+                    printf("-l takes a level from 1 to %d. \n\n", TOTAL_LEVELS);
+                    usage();
+                    return 1;
+                }
+                level = (int)number;
+            }
             argc--;
             argv++;
+
 
         } else {
             usage();

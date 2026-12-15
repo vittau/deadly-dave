@@ -57,6 +57,9 @@ endif()
 add_executable (deadly-dave ${DEADLY_DAVE_SOURCES})
 
 target_link_libraries(deadly-dave PUBLIC SDL3::SDL3-static)
+# F10, the shortcut to the ending, is for development: a Debug build keeps it, a
+# release does not (see game.c). The plain Makefile build always has it.
+target_compile_definitions(deadly-dave PRIVATE $<$<CONFIG:Debug>:DD_DEV_SHORTCUTS>)
 # The Blargg NTSC filter uses sin/cos/pow/exp; MSVC has them in its CRT without
 # an extra library.
 if (NOT WIN32)

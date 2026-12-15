@@ -2,6 +2,10 @@ CC = gcc
 
 # SDL3 headers need a C99 compiler, and SDL3 ships no sdl3-config.
 CFLAGS = -g -std=gnu99 -Wall `pkg-config --cflags sdl3` -DHAVE_SDL3
+# Extra flags from the command line: the CI builds with -Werror and, in one job,
+# with the address and undefined behaviour sanitizers.
+CFLAGS += $(EXTRA_CFLAGS)
+LDFLAGS += $(EXTRA_LDFLAGS)
 LDFLAGS += `pkg-config --libs sdl3`
 # display.c pulls in the CRT filters, which use sin/cos/pow/exp.
 LDFLAGS += -lm

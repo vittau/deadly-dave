@@ -532,9 +532,6 @@ static void draw_score(int score) {
 #define PAUSE_OPTION_QUIT      9
 #define PAUSE_OPTION_COUNT     10
 
-/* Levels on disk, res/levels/level1.ddt through level10.ddt; WARP cycles through them. */
-#define TOTAL_LEVELS 10
-
 static void pause_menu_option_text(game_context_t *game, int option, char *out, size_t out_size) {
     switch (option) {
     case PAUSE_OPTION_VSYNC:
@@ -1193,10 +1190,16 @@ static void get_keys(keys_state_t* state) {
             if (event.key.scancode == SDL_SCANCODE_F5 && is_repeat == 0) {
                 toggle_scale_mode();
             }
-            /* Development shortcut: look at the ending without playing to it. */
+#if defined(DD_DEV_SHORTCUTS)
+            /*
+             * Development shortcut: look at the ending without playing to it.
+             * Only in a development build (see the Makefile), since the run it
+             * ends goes through the high score table like a finished game.
+             */
             if (event.key.scancode == SDL_SCANCODE_F10 && is_repeat == 0) {
                 state->congrats = 1;
             }
+#endif
         } else if (event.type == SDL_EVENT_QUIT) {
             state->quit = 1;
         } else {
