@@ -10,6 +10,12 @@ except the icons.
   while iterating. It compiles with `-std=c99 -Wall` and is warning-free; there
   is no linter, formatter or typecheck besides that. On macOS it also builds
   `Deadly Dave.app`; a bare binary is opened by Terminal when double-clicked.
+  `make EXTRA_CFLAGS=-Werror` (and the same on `tests/Makefile`, which also
+  takes `EXTRA_LDFLAGS`) is what the CI runs. The `make` build is the
+  development build: it defines `DD_DEV_SHORTCUTS`, which turns on F10 and
+  `-record` (see the Gotchas and Demos). CMake defines it only for a Debug
+  build, so the releases have neither. `-rdynamic` is only passed on Linux,
+  where `main.c`'s crash handler prints a backtrace.
   `-Wextra` only adds the unused parameters that the state, route and callback
   functions share a signature for (`dave_state_*`, the monster states,
   `game_popup_routine()`, the soundfx `stop`/`resume` callbacks); that is on
@@ -41,9 +47,21 @@ except the icons.
   solid magenta lavender, the title fire red, a pattern the same on every
   line). It is pure and links only
   `filter.c`, `composite.c` and `ntsc.c`.
-- `test_display`, `test_filter`, `test_config`, `test_highscore` and
-  `test_invfreq` (which writes `out.raw` into `tests/`) run headless. `test_monster` opens a window and needs a real display,
-  so CI runs none of them.
+- `test_display`, `test_filter`, `test_config`, `test_highscore`, `test_demo`,
+  `test_pacer` and `test_invfreq` (which writes `out.raw` into `tests/`,
+  gitignored) run headless, and `.github/workflows/ci.yml` runs them on every
+  push, on Linux and macOS, and once more on Linux under ASan and UBSan. They
+  are leak free and sanitizer clean; keep them so. `test_monster` opens a
+  window and needs a real display, so the CI only builds it.
+- `./tests/test_demo` checks `demo.c`: the decoding of a frame, a gap and the
+  end byte, the original's button counter, a recording played back frame for
+  frame, and that every `res/demos/demoN.dav` reads to its last byte. It reads
+  `../res/demos`, so run it from `tests/` like the others.
+- `./tests/test_pacer` checks `pacer.c`'s pure half (`pacer_budget_ns()`,
+  `pacer_account()`): the FPS LIMIT budgets, that a second of frames at any
+  rate runs the 71 steps a second holds, a short frame carrying its time, a
+  stall capped at `LOGIC_MAX_STEPS` and the deadline. It links `display.c`
+  and the filters, because `pacer.c` asks the display for its refresh.
 - `test_monster` does not link `game.c` or `display.c`: it carries its own copies
   of the drawing, input and asset loading code. It exercises `tile.c`,
   `plasma.c` and `monster.c` for real, but a change in `game.c` will not show up
@@ -82,10 +100,28 @@ jumped to, both through `pause_menu_restart_run()` (score 0, `GAME_START_LIVES`)
 so a score is never carried across an assist change or a jump.
 
 `config.c` / `include/config.h` owns
-them: `config_t` carries V-SYNC, FPS LIMIT, FILTERS, MODE, SCALING, VIDEO MODE and SCROLLING, with the
+them: `config_t` carries V-SYNC, FPS LIMIT, FILTERS, MODE, SCALING, VIDEO MODE,
+SCROLLING, VOLUME and RUMBLE, and the keyboard keys, with the
 defaults in the `g_config` initializer in `game.c` (a first run, or a deleted
 file, gets vsync on, the frame paced to the display's refresh, no filter, full
-screen, pixel perfect scaling, VGA and the original scrolling). `config_load()` runs right after `SDL_Init()`
+screen, pixel perfect scaling, VGA, the original scrolling, full volume, rumble
+on and WASD plus the arrows, Space or left Ctrl to fire and J for the jetpack).
+VOLUME (OFF, 25, 50, 75, 100; the font has no `%`) is the audio stream's gain,
+set by `soundfx_set_volume()` at startup and from the row. RUMBLE gates
+`input_rumble()`: a heavy buzz the step Dave catches fire (the rising edge of
+`dave->on_fire`, kept in `game->dave_was_on_fire`), a light one on the trophy,
+and a short one when the row is turned on.
+
+The keys have no menu: `config.ini`'s `key_left`, `key_right`, `key_up`,
+`key_down`, `key_fire` and `key_jetpack` take up to `KEYS_PER_ACTION` (2) SDL
+key names, comma separated (`key_fire=Space,Left Ctrl`), stored as scancodes.
+`config_parse()` reads them with `SDL_GetScancodeFromName()`, which needs no
+`SDL_Init()`, so the parser stays pure; a name SDL does not know is skipped on
+its own, and a line with no name it knows leaves the action as it was, so a
+typo cannot leave an action without a key. `input.c` reads them
+(`key_action_held()`, `key_action_is()`). Escape, Enter, the function keys
+and the pad are not remapped, and the pause menu's cursor also follows the
+arrow keys (`menu_up`/`menu_down`), whatever up and down are bound to. `config_load()` runs right after `SDL_Init()`
 in `game_main()`, before the window is created, so MODE decides that window, and
 it runs before `display_init()`, which is handed SCALING and reads the filter
 mode, so both are already in place when the texture is sized; FPS LIMIT is only
@@ -126,7 +162,7 @@ path skips it), and so does `game_end_run()`:
   as in the original;
 - a lost run without one shows `GAME OVER` in that bar, as the original, and
   then the table, which the original does not (its only other table is the
-  attract loop after the demo, and this port has no demo);
+  attract loop after the demo, see Demos);
 - a won run without one shows the table.
 
 The scene behind is the ending for a won run (the table shows its level as
@@ -144,6 +180,58 @@ A score made under ASSISTS enters the table with a `*` after its level
 `score,level,assisted,name` line a row with the name last so it can hold a
 space; like the settings, a bad line is skipped on its own and a hand edited
 file is sorted on load. It is written once a new row is named.
+
+## Demos
+
+The original's attract mode is decoded from `UNPACKED_DAVE.EXE` (the mode is
+`DS:0xaa`: 3 the title, 1 a demo, 2 the high score table, 0 a game). Its
+title waits 200 loops of 6 frames for a key; then it plays one of its five
+demos at random, shows the table for 1000 frames and goes back to the title,
+and a key in any of them starts a game. The port does the same:
+`start_intro()` returns `INTRO_DEMO` after `INTRO_ATTRACT_STEPS` (1200) steps,
+`gameloop()` plays the demo through the ordinary state machine with
+`g_demo_active` set, the demo's end goes to `G_STATE_HIGHSCORE_TABLE` through
+`game_end_run()` (which never inserts a score for a demo), and any press
+returns `GAMELOOP_START_GAME`. A demo plays with ASSISTS off (restored after),
+has no pause menu, and skips the blinking start.
+
+- `scripts/extract-demos.py` writes `res/demos/demo1.dav`..`demo5.dav` from
+  the table at image `0xb310` (`DS:0x57a4`), byte for byte; the format is in
+  its docstring and in `demo.c`. Regenerate them, do not hand-edit them.
+- A demo frame is read only on a step `game_level()` ticks Dave, after the
+  scroll check, as the original reads one per pass of its main loop.
+- The original's buttons act on release, or every 30 frames held, through a
+  counter that rests at 30 (`DS:0xac`/`0xad`, code at `0x4948`): that is
+  `demo_button()`. Live play does not use it; the port's fire is still on the
+  press.
+- Only demos 3 and 4 are in `g_attract_demos[]`. The port's Dave is a
+  reconstruction, not the original's code, and a few pixels of difference
+  build up over a demo: in 1, 2 and 5 he ends up walking into a fire the
+  original's Dave cleared (2 goes wrong around step 440). Shifting the input
+  by up to 8 frames changes nothing, so it is the physics, not the phase.
+- A development build records a demo with `-record <n>` (and `-l`): the game
+  starts on the level with no title, every step's held input is written in the
+  original's format, and the buttons act through `demo_button()` while
+  recording too, so a recording replays exactly on this port. It is written to
+  `res/demos/demo<n>.dav` when the game ends. Record with the keyboard: the
+  format has a single up, so the pad's climb-only up would replay as a jump.
+
+## Monsters' shots
+
+`monster_state_active_routine()` follows the original's rule (the monster
+routine at `0x2b87`; `0x463f` checks a monster's shot in flight among the five
+shot slots). Everything happens on the steps a monster moves, one in five: if
+it is on the screen (`0 <= x - view_x < view_width + MONSTER_FIRE_MARGIN`; the
+original's x is screen relative and the test is `< 340`) and its plasma is
+gone, its countdown drops by one, and once it is under one, and only while
+Dave is alive (bit `0x20` of his state flags, `DS:0x6156`), it fires and the
+count restarts from its calmness. The calmness is per monster, in the
+original's monster table (`0x25b66`, `DS:0x5742` at run time: enabled, x, y,
+path offset, calmness, four of each); the `.ddt` files do not carry it, so
+`game_assign_monster_calmness()` gives each monster the one of the table entry
+nearest its x, from the level's own row, or for a warp zone the row of the
+level whose chunk it shares. On a window wider than 320 pixels, "on the
+screen" is what is actually on it.
 
 ## CRT filters
 
@@ -378,6 +466,12 @@ The font is in every folder, from the original's font for that mode (see
   their colours over what is behind them. The XOR must keep the sprite's alpha
   byte, or it produces alpha 0 pixels that render black and eat the level
   wherever the sprite touches a tile.
+- The keyboard and the pad are read by `input.c` (`input_poll()`), which owns
+  the one `SDL_Gamepad`. It does not touch the window: Cmd/Alt+Enter and F5
+  come back as the one shots `toggle_fullscreen`/`toggle_scale`, which
+  `get_keys()` in `game.c` acts on. The window losing the focus (or being
+  minimised) raises `focus_lost`, and a level or the warp corridor then opens
+  the pause menu through `game_wants_pause()`, as Escape does.
 - Jump is edge triggered in `dave.c` (`jump_pressed`, `key_up_prev`): it starts
   on a fresh press while grounded and a press in the air is dropped, never
   buffered for the landing.
@@ -385,7 +479,7 @@ The font is in every folder, from the original's font for that mode (see
   the original); a pad's up feeds `keys_state.climb_up`, which only climbs and
   flies, and only the pad's `A` jumps. Keep the two apart.
 - Pad input is split between `gamepad_update()` (held buttons and axes, once per
-  frame) and `gamepad_event()` (the one shot buttons). The intro starts on
+  frame) and `gamepad_event()` (the one shot buttons), both in `input.c`. The intro starts on
   Enter/Space or any face button, and `Start` there raises `enter` as well as
   `escape` on purpose: on the title screen it means "go", in game it is the quit
   popup. That popup is answered with the pad's `A` (yes, `key_y`) and `B` (no,
@@ -415,7 +509,10 @@ The font is in every folder, from the original's font for that mode (see
   (`SDL_SetRenderVSync`); a backend that refuses it only prints a line, the loop
   paces itself anyway.
 - The logic and the frames are two different clocks, and mixing them up is the
-  easiest way to change the game speed by accident. Both loops (`start_intro()`
+  easiest way to change the game speed by accident. The pacer is `pacer.c`;
+  its accounting (`pacer_account()`) and budgets (`pacer_budget_ns()`) are
+  pure and tested, only `pacer_begin_frame()` sleeps and reads the clock.
+  Both loops (`start_intro()`
   and `gameloop()`) ask `pacer_begin_frame()` how many 14 ms steps have come
   due and run the state machine that many times, while `display_sync()`,
   `display_lock()` / `display_unlock()` and `display_present()` stay one set per
@@ -467,7 +564,9 @@ The font is in every folder, from the original's font for that mode (see
   the top of `game_state_step()`; the ending then ends the run as it does after
   the last level, so the score goes through the high score table (see High
   scores) before the title screen. Not F11: macOS takes that key for
-  "Show Desktop", so it never reaches the window.
+  "Show Desktop", so it never reaches the window. It only exists in a build
+  with `DD_DEV_SHORTCUTS` (`make`, or a CMake Debug build), so a release never
+  ends a run, or writes a high score, on a stray F10.
 - The intro is authored as a 320 pixel wide picture: `draw_tile_centered()` puts
   the tiles in the middle of the framebuffer (the maze is 80..240 wide on a 320
   pixel one) and the three text lines go through `draw_text_line_centered()`,
@@ -506,12 +605,26 @@ The font is in every folder, from the original's font for that mode (see
   copy of all 143.
 - `assets/icon.{icns,ico,png}` are generated from `res/tiles/tile55.bmp`; do not
   hand-edit them, change the tile and rerun `make icon`.
-- CI (`.github/workflows/release.yml`) only runs on `v*` tags and manual
-  dispatch, not on pushes to `master`. A tag builds the three packages and
+- Two workflows. `.github/workflows/ci.yml` runs on every push to a branch and
+  every pull request: `make EXTRA_CFLAGS=-Werror` and the headless tests on
+  Linux (against SDL built from source at the version CMake fetches, cached,
+  since Ubuntu has no SDL3 package) and macOS (Homebrew's), the tests again
+  under ASan and UBSan, and the CMake/MSVC build on Windows. It does not
+  package anything. `.github/workflows/release.yml` only runs on `v*` tags and
+  manual dispatch. A tag builds the packages and
   publishes them as a release; the macOS bundle version comes from the tag name,
   so a new build is a new tag, not a moved one. The actions are on Node 24
   runtimes (`checkout` v7, `upload-artifact` v7, `download-artifact` v8,
-  `action-gh-release` v3).
+  `cache` v6, `action-gh-release` v3).
+- Linux is built on `ubuntu-22.04` and `ubuntu-22.04-arm` (glibc 2.35), as an
+  x86_64 and an aarch64 `.tar.gz` and an AppImage of each.
+  `scripts/package-linux-appimage.sh` makes the AppImage with `appimagetool`
+  pinned to a release (not `continuous`), run with `APPIMAGE_EXTRACT_AND_RUN`
+  since the runners have no FUSE; `res` sits next to the binary in `usr/bin`,
+  because the game chdirs to its executable's directory. SDL is static and
+  dlopens the desktop's own X11/Wayland and audio libraries, so nothing else
+  goes in the AppDir. `assets/deadly-dave.desktop` is its desktop entry, and
+  ships in the `.tar.gz` as well.
 - The Windows job sets up the MSVC environment with its own `pwsh` step instead
   of `ilammy/msvc-dev-cmd`, a Node 20 action with no Node 24 release that warned
   on every run. The step enters the developer shell of the Visual Studio that
@@ -519,4 +632,9 @@ The font is in every folder, from the original's font for that mode (see
   `cmake`, `ninja` and `cl` find each other in the later steps. Keep it that way
   rather than bringing back an action on an old runtime.
 - Build outputs are gitignored: `ddave`, `deadly-dave`, `Deadly Dave.app/`,
-  `build/`, `dist/`, the test binaries, `*.dSYM/`, `.DS_Store`.
+  `build/`, `dist/`, the test binaries, `tests/out.raw`, `*.dSYM/`,
+  `.DS_Store`.
+- `game.c` keeps the state machine, the drawing and the pause menu; the
+  modules split out of it so far are `input.c`, `pacer.c` and `demo.c`. Give
+  new self-contained logic a module of its own, with a pure, tested core where
+  it can have one, rather than growing `game.c`.

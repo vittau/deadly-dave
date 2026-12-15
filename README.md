@@ -16,7 +16,9 @@ feel, with no emulator and nothing to install.
 ## Features
 
 - **The whole game:** all ten levels, the four warp zones, the intro, the ending,
-  the high score table and the original sound effects.
+  the high score table and the original sound effects. Monsters fire by the
+  original's rules, and the title screen plays the original's demos when left
+  alone.
 - **Self-contained downloads** for Windows, macOS and Linux, with SDL3 built in.
 - **Any screen:** a wider screen shows more of the level instead of stretching
   it. Scaling is pixel perfect, fit to screen, or a fixed 1x/2x/3x.
@@ -34,8 +36,9 @@ feel, with no emulator and nothing to install.
 - **Assists:** no enemies, infinite lives or god mode, for a half, a third or a
   quarter of the points.
 - **Pause menu** (`Escape` / `Start`) with V-sync, FPS limit, window mode,
-  scaling, video mode, filters, scrolling, assists and a level warp. Settings are remembered between
-  runs, except assists and the warp.
+  scaling, video mode, filters, scrolling, volume, controller rumble, assists
+  and a level warp. Settings are remembered between runs, except assists and
+  the warp. The game pauses by itself when its window loses the focus.
 
 ![Level 6](res/screenshots/screen3.png)
 
@@ -51,7 +54,13 @@ feel, with no emulator and nothing to install.
 | Pause menu | `Escape`                   | `Start`                  |
 
 `F5` cycles the scaling, and `Cmd`+`Enter` (macOS) or `Alt`+`Enter` toggles full
-screen. `-w` starts windowed and `-l <level>` starts on a given level.
+screen. `-w` starts windowed and `-l <level>` starts on a given level (1 to 10).
+
+The keys can be changed in `config.ini` (see below): `key_left`, `key_right`,
+`key_up`, `key_down`, `key_fire` and `key_jetpack` each take up to two
+[SDL key names](https://wiki.libsdl.org/SDL3/SDL_Scancode), comma separated,
+for example `key_fire=Space,Left Ctrl`. A name the game does not know is
+ignored.
 
 ## High scores
 
@@ -79,7 +88,9 @@ Download your system's package from the
 
       xattr -dr com.apple.quarantine "/Applications/Deadly Dave.app"
 
-- **Linux:** `deadly-dave-linux-x86_64.tar.gz`, run `./deadly-dave`.
+- **Linux:** `deadly-dave-linux-x86_64.AppImage` (or `-aarch64` for ARM),
+  make it executable and run it; or `deadly-dave-linux-x86_64.tar.gz` (or
+  `-aarch64`), unpack it and run `./deadly-dave`.
 
 ## Building it
 
@@ -89,8 +100,14 @@ Needs **SDL 3.4.16** or newer and a C99 compiler.
     make app             # macOS: builds "Deadly Dave.app"
     cd tests && make     # unit tests
 
-The CMake build fetches and links SDL3 statically, as the releases do. Pushing a
-`v*` tag builds and publishes the three packages.
+The CMake build fetches and links SDL3 statically, as the releases do. Every
+push is built and tested on Linux, macOS and Windows; pushing a `v*` tag also
+builds and publishes the packages.
+
+The `make` build is a development build: `F10` jumps to the ending, and
+`-record <n>` records a game (start it with `-l`) into
+`res/demos/demo<n>.dav`, in the original's demo format, for the title screen
+to play.
 
 ## Acknowledgments
 
