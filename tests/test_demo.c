@@ -115,7 +115,7 @@ static void check_round_trip(void) {
         int jetpack_timer = DEMO_BUTTON_REST;
 
         for (int i = 0; i < frames; i++) {
-            char what[64];
+            char what[160];
 
             expect_int("a recorded frame is there", demo_next(&demo, 1, &input), 1);
             snprintf(what, sizeof(what), "frame %d left", i);
@@ -141,7 +141,7 @@ static void check_round_trip(void) {
 static void check_files(void) {
     for (int number = 1; number <= DEMO_COUNT; number++) {
         char path[64];
-        char what[64];
+        char what[160];
         size_t size = 0;
         uint8_t *data;
         demo_t demo;
