@@ -19,12 +19,16 @@
  */
 #define MONSTER_DEFAULT_CALMNESS 10
 
+/* A monster moves one entry of its path every this many steps. */
+#define MONSTER_MOVE_STEPS 5
+
 /* What a monster's step needs to know about the rest of the game. */
 typedef struct monster_world_struct {
     int dave_x;       /* Dave's x in the level, which way a plasma goes          */
     int dave_alive;   /* 0 while he burns or is gone: nobody fires at him then  */
-    int view_x;       /* level x of the left edge of the screen                 */
-    int view_width;   /* how many pixels of the level are on the screen         */
+    int view_x;       /* level x of the left edge of the original's screen      */
+    int view_width;   /* its width, 320                                          */
+    tile_t *map;      /* the level, so a shot is not fired into a brick          */
 } monster_world_t;
 
 typedef struct monster_struct {
@@ -36,8 +40,15 @@ typedef struct monster_struct {
     int route[128];
     int route_sz;
     int route_idx;
-    int cooldown;
+    int move_timer;
+    int anim_count;
     int ticks_in_state;
+    /*
+     * The size the original gives the level's monsters (DS:0x146 and 0x156):
+     * what it collides with and where its plasma starts.
+     */
+    int width;
+    int height;
 
     /*
      * The original's "calmness", from its monster table: how many of the
@@ -60,6 +71,11 @@ void monster_destroy(monster_t *monster);
 monster_t* monster_create(int x, int y, int w, int h);
 /* Sets the monster's calmness (see monster_t) and starts its count over. */
 void monster_set_calmness(monster_t *monster, int calmness);
+/*
+ * Puts the monster where the original's table starts it: its position, the
+ * offset into its path, its calmness and its size.
+ */
+void monster_set_original(monster_t *monster, int x, int y, int path, int calmness, int width, int height);
 monster_t* monster_create_sun(int x, int y);
 monster_t* monster_create_spider(int x, int y);
 monster_t* monster_create_swirl(int x, int y);

@@ -14,7 +14,7 @@ typedef struct bullet_struct {
     int spawn_x;
 
     void (*tick)(struct bullet_struct *bullet, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT],
-        int deadzone_left, int deadzone_right);
+        int min_x, int max_x, int scroll);
     int (*is_dead)(struct bullet_struct *bullet);
 } bullet_t;
 

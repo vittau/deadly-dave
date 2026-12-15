@@ -5,46 +5,29 @@
 #include "plasma.h"
 
 
-static int plasma_collision_right(plasma_t *plasma, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT]) {
-    int idx = 0;
-    for (idx = 0; idx < TILEMAP_WIDTH * TILEMAP_HEIGHT; idx++) {
-        if (map[idx].sprites[0] != 0 && map[idx].mod == BRICK) {
-            if(map[idx].is_inside(&map[idx], plasma->tile->x+20, plasma->tile->y+1)) {
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
-static int plasma_collision_left(plasma_t *plasma, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT]) {
-    int idx = 0;
-    for (idx = 0; idx < TILEMAP_WIDTH * TILEMAP_HEIGHT; idx++) {
-        if (map[idx].sprites[0] != 0 && map[idx].mod == BRICK) {
-            if (map[idx].is_inside(&map[idx], plasma->tile->x - 2, plasma->tile->y + 1)) {
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
+/*
+ * The original's shot routine (0x2e1b), one step: a shot about to fly into a
+ * brick, 2 pixels ahead of its left edge or 16 past it to the right, is gone
+ * instead of moving; otherwise it moves 2 pixels, and is gone once it is
+ * outside min_x..max_x (only Dave's bullet has such a range: the original's
+ * screen). scroll is the original's screen, which it finds the brick by.
+ * One off the map altogether is gone as well.
+ */
 static void plasma_tick(plasma_t *plasma, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT],
-        int deadzone_left, int deadzone_right) {
+        int min_x, int max_x, int scroll) {
+    int probe_x;
+
     if (plasma->state == PLASMA_STATE_DEAD) {
         return;
     }
-    plasma->tile->x+=plasma->speed_x;
-
-    if (plasma->tile->x >= deadzone_right) {
+    probe_x = (plasma->speed_x < 0) ? plasma->tile->x - 2 : plasma->tile->x + 16;
+    if (tile_at(map, probe_x, plasma->tile->y + 1, scroll) == NULL ||
+            tile_is_solid_at(map, probe_x, plasma->tile->y + 1, scroll)) {
         plasma->state = PLASMA_STATE_DEAD;
+        return;
     }
-
-    if (plasma->tile->x <= deadzone_left) {
-        plasma->state = PLASMA_STATE_DEAD;
-    }
-
-    if (plasma_collision_right(plasma, map) || plasma_collision_left(plasma, map)) {
+    plasma->tile->x += plasma->speed_x;
+    if (plasma->tile->x < min_x || plasma->tile->x > max_x) {
         plasma->state = PLASMA_STATE_DEAD;
     }
 }

@@ -905,4 +905,22 @@ void tile_create(tile_t* t, char tag[4], int x, int y) {
 
 #undef TAG_KEY
 
+/* The original's map has no row for the one the HUD covers. */
+#define TILE_LEVEL_ROWS (TILEMAP_HEIGHT - 1)
 
+tile_t *tile_at(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int y, int scroll) {
+    int column = (x - scroll * TILE_SIZE) / TILE_SIZE + scroll;
+    int index = ((y - TILE_SIZE) / TILE_SIZE) * TILEMAP_WIDTH + column;
+
+    if (index < 0 || index >= TILEMAP_WIDTH * TILE_LEVEL_ROWS) {
+        return NULL;
+    }
+    /* The port's map is column major, with the HUD's row first. */
+    return &map[(index % TILEMAP_WIDTH) * TILEMAP_HEIGHT + index / TILEMAP_WIDTH + 1];
+}
+
+int tile_is_solid_at(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int y, int scroll) {
+    tile_t *tile = tile_at(map, x, y, scroll);
+
+    return tile != NULL && tile->sprites[0] != 0 && tile->mod == BRICK;
+}

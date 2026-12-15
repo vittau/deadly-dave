@@ -263,78 +263,88 @@ static void monster_state_dead_enter(monster_t *monster) {
 }
 
 static void monster_state_burning_routine(monster_t *monster) {
+    /* The original's explosion (0x16f6) lasts 110 steps. */
     monster->ticks_in_state++;
-    if (monster->ticks_in_state >= 100) {
+    if (monster->ticks_in_state >= 110) {
         monster_state_dead_enter(monster);
     }
 }
 
 static void monster_state_burning_enter(monster_t *monster) {
     monster->state = MONSTER_STATE_BURNING;
-    monster->cooldown = 0;
     monster->ticks_in_state = 0;
 }
 
+/*
+ * The original's monster routine (0x2b87), one step: a monster moves one path
+ * entry every MONSTER_MOVE_STEPS steps, its drawing changes every second move,
+ * and on the steps it moves it may fire.
+ *
+ * The firing rule: if it is on the original's screen (0 <= x - view_x < 340,
+ * the screen being 320 pixels wide) and its last plasma is gone, its
+ * countdown goes down by one; once it is under one, and only while Dave is
+ * alive (bit 0x20 of his state flags), the count starts over from the
+ * monster's calmness and it fires at him, from its left edge 16 pixels out or
+ * from its right edge, halfway down its height. A monster off the screen, or
+ * with a plasma in flight, keeps its count; a shot that would start inside a
+ * brick is not fired at all, as in the original's shot routine (0x4686).
+ */
 static void monster_state_active_routine(monster_t *monster, const monster_world_t *world) {
+    int screen_x;
+    int shot_x;
+    int shot_y;
+
     monster->ticks_in_state++;
     if (monster->on_fire) {
         monster_state_burning_enter(monster);
         return;
     }
 
-    if (monster->cooldown > 4) {
-        monster->cooldown = 0;
+    if (--monster->move_timer != 0) {
+        return;
     }
+    monster->move_timer = MONSTER_MOVE_STEPS;
 
-    if (monster->cooldown == 0) {
-        monster->tile->x += monster->route[monster->route_idx];
-        monster->tile->y += monster->route[monster->route_idx+1];
-        monster->route_idx += 2;
-        if (monster->route_idx >= monster->route_sz) {
-            monster->route_idx = 0;
-        }
+    if (monster->route_idx + 1 >= monster->route_sz) {
+        monster->route_idx = 0;
+    }
+    monster->tile->x += monster->route[monster->route_idx];
+    monster->tile->y += monster->route[monster->route_idx + 1];
+    monster->route_idx += 2;
+    if (--monster->anim_count == 0) {
+        monster->anim_count = 2;
         monster->tile->sprite_idx++;
         if (monster->tile->sprites[monster->tile->sprite_idx] == 0) {
             monster->tile->sprite_idx = 0;
         }
     }
 
-    monster->cooldown++;
-
-    /* Everything below happens on the steps the monster moves, as above. */
-    if (monster->cooldown != 1) {
+    screen_x = monster->tile->x - world->view_x;
+    if (screen_x < 0 || screen_x >= world->view_width + MONSTER_FIRE_MARGIN) {
         return;
-    }
-
-    /*
-     * The original's rule for a shot (UNPACKED_DAVE.EXE, the monster routine
-     * at 0x2b87): on a step the monster moves, if it is on the screen and its
-     * last plasma is gone, its countdown goes down by one; once it is under
-     * one, and only while Dave is alive (bit 0x20 of his state flags), it fires
-     * at him and the countdown starts over from the monster's calmness. A
-     * monster off the screen, or with a plasma in flight, keeps its count.
-     */
-    {
-        int screen_x = monster->tile->x - world->view_x;
-
-        if (screen_x < 0 || screen_x >= world->view_width + MONSTER_FIRE_MARGIN) {
-            return;
-        }
     }
     if (monster->plasma != NULL) {
         return;
     }
-
     monster->fire_countdown--;
     if (monster->fire_countdown >= 1 || !world->dave_alive) {
         return;
     }
     monster->fire_countdown = monster->calmness;
 
-    if (world->dave_x > monster->tile->x) {
-        monster->plasma = plasma_create_right(monster->tile->x - 8, monster->tile->y + 8);
+    shot_y = monster->tile->y + monster->height / 2 - 2;
+    if (monster->tile->x > world->dave_x) {
+        shot_x = monster->tile->x - 16;
     } else {
-        monster->plasma = plasma_create_left(monster->tile->x - 21, monster->tile->y + 8);
+        shot_x = monster->tile->x + monster->width;
+    }
+    if (world->map != NULL && tile_is_solid_at(world->map, shot_x, shot_y + 1, world->view_x / TILE_SIZE)) {
+        return;
+    }
+    if (monster->tile->x > world->dave_x) {
+        monster->plasma = plasma_create_left(shot_x, shot_y);
+    } else {
+        monster->plasma = plasma_create_right(shot_x, shot_y);
     }
 }
 
@@ -348,6 +358,20 @@ void monster_set_calmness(monster_t *monster, int calmness) {
     monster->calmness = calmness;
     /* The original starts the count at the calmness when the level loads. */
     monster->fire_countdown = calmness;
+}
+
+void monster_set_original(monster_t *monster, int x, int y, int path, int calmness, int width, int height) {
+    if (monster == NULL) {
+        return;
+    }
+    monster->tile->x = x;
+    monster->tile->y = y;
+    monster->route_idx = (path >= 0 && path < monster->route_sz) ? path : 0;
+    monster->move_timer = MONSTER_MOVE_STEPS;
+    monster->anim_count = 2;
+    monster->width = width;
+    monster->height = height;
+    monster_set_calmness(monster, calmness);
 }
 
 static void monster_tick(monster_t *monster, const monster_world_t *world) {
@@ -367,17 +391,12 @@ static int monster_get_sprite(tile_t *tile) {
     if (monster->state == MONSTER_STATE_ACTIVE) {
         sprite = tile->sprites[tile->sprite_idx];
     } else if (monster->state == MONSTER_STATE_BURNING) {
-        if (monster->ticks_in_state > 100) {
-            sprite = 0;
-        } else if ((monster->ticks_in_state / 30) % 4 == 0) {
-            sprite = SPRITE_IDX_EXPLOSION3;
-        } else if ((monster->ticks_in_state / 30) % 4 == 1) {
-            sprite = SPRITE_IDX_EXPLOSION4;
-        } else if ((monster->ticks_in_state / 30) % 4 == 2) {
-            sprite = SPRITE_IDX_EXPLOSION1;
-        } else {
-            sprite = SPRITE_IDX_EXPLOSION2;
-        }
+        /* A frame every 13 steps, as the original's explosion. */
+        static const int explosion[4] = {
+            SPRITE_IDX_EXPLOSION3, SPRITE_IDX_EXPLOSION4, SPRITE_IDX_EXPLOSION1, SPRITE_IDX_EXPLOSION2
+        };
+
+        sprite = (monster->ticks_in_state >= 110) ? 0 : explosion[(monster->ticks_in_state / 13) % 4];
     } else if (monster->state == MONSTER_STATE_DEAD) {
         sprite = 0;
     }
@@ -385,11 +404,9 @@ static int monster_get_sprite(tile_t *tile) {
     return sprite;
 }
 
+/* A monster hit this step is already out of play, as the original clears it at once. */
 static int monster_is_alive(monster_t *monster) {
-    if (monster->state == MONSTER_STATE_ACTIVE) {
-        return 1;
-    }
-    return 0;
+    return monster->state == MONSTER_STATE_ACTIVE && !monster->on_fire;
 }
 
 void monster_destroy(monster_t *monster) {
@@ -410,7 +427,10 @@ monster_t* monster_create(int x, int y, int w, int h) {
 
     monster->state = MONSTER_STATE_ACTIVE;
     monster->route_idx = 0;
-    monster->cooldown = 0;
+    monster->move_timer = MONSTER_MOVE_STEPS;
+    monster->anim_count = 2;
+    monster->width = w;
+    monster->height = h;
     monster->ticks_in_state = 0;
     monster->on_fire = 0;
     monster_set_calmness(monster, MONSTER_DEFAULT_CALMNESS);

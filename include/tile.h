@@ -260,4 +260,17 @@ void tile_create_top_separator(tile_t* t, int x, int y);
 
 void tile_create(tile_t* t, char tag[4], int x, int y);
 
+/*
+ * The map cell under the level pixel (x, y), found as the original finds it
+ * with its screen at column scroll: its map is 100 columns by 10 rows, row
+ * major, under the HUD's row, and it divides the x on its screen, rounding
+ * toward zero, before adding the scroll back. So a point up to 15 pixels left
+ * of the screen, or above the first row, still lands in the cell after, and a
+ * column past either edge of the level spills into the next or the previous
+ * row. NULL outside the map.
+ */
+tile_t *tile_at(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int y, int scroll);
+/* Whether that cell is a brick (the original's type 1), what stops a shot. */
+int tile_is_solid_at(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int y, int scroll);
+
 #endif

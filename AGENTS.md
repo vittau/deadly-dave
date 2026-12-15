@@ -91,7 +91,7 @@ the file. Each assist is a mode of its own, not a stack, and every score gain
 goes through `game_add_score()`, which divides it by the assist index plus one.
 GOD MODE makes water, and the fire and vines on the bottom map row, solid for
 Dave through `dave->solid_hazards`, set by `game_level()` before each tick and
-read by `dave_is_solid()` in `dave.c`: a Dave who cannot burn would otherwise
+read by `dave_type()` in `dave.c`: a Dave who cannot burn would otherwise
 sink through the floor and loop back in at the top of the screen. Fire and
 vines above the bottom row stay passable on purpose. NO ENEMIES leaves the monsters loaded and only skips their tick, drawing and
 collisions, so turning it off brings them back where they were. Changing
@@ -208,11 +208,13 @@ has no pause menu, and skips the blinking start.
   fire and jetpack behave as the original's and a recording replays exactly.
   Do not go back to firing on the press: `keys_state.fire` and `.jetpack` are
   overwritten by `game_level()` with the counters' one shots.
-- Only demos 3 and 4 are in `g_attract_demos[]`. The port's Dave is a
-  reconstruction, not the original's code, and a few pixels of difference
-  build up over a demo: in 1, 2 and 5 he ends up walking into a fire the
-  original's Dave cleared (2 goes wrong around step 440). Shifting the input
-  by up to 8 frames changes nothing, so it is the physics, not the phase.
+- All five demos are in `g_attract_demos[]` and play out frame for frame as
+  in the original, because Dave, the monsters, the shots and who hits whom
+  follow the original's own code (see "Dave's movement" and "Monsters and
+  shots"). That was checked by running `UNPACKED_DAVE.EXE` in an 8086
+  emulator and comparing Dave's position and state, every monster and every
+  shot, step by step, against this port playing the same demo. A change to
+  any of them that breaks a demo is a change away from the original.
 - A development build records a demo with `-record <n>` (and `-l`): the game
   starts on the level with no title, every step's held input is written in the
   original's format, and since the buttons act through `demo_button()` in
@@ -220,22 +222,64 @@ has no pause menu, and skips the blinking start.
   `res/demos/demo<n>.dav` when the game ends. Record with the keyboard: the
   format has a single up, so the pad's climb-only up would replay as a jump.
 
-## Monsters' shots
+## Dave's movement
 
-`monster_state_active_routine()` follows the original's rule (the monster
-routine at `0x2b87`; `0x463f` checks a monster's shot in flight among the five
-shot slots). Everything happens on the steps a monster moves, one in five: if
-it is on the screen (`0 <= x - view_x < view_width + MONSTER_FIRE_MARGIN`; the
-original's x is screen relative and the test is `< 340`) and its plasma is
-gone, its countdown drops by one, and once it is under one, and only while
-Dave is alive (bit `0x20` of his state flags, `DS:0x6156`), it fires and the
-count restarts from its calmness. The calmness is per monster, in the
-original's monster table (`0x25b66`, `DS:0x5742` at run time: enabled, x, y,
-path offset, calmness, four of each); the `.ddt` files do not carry it, so
-`game_assign_monster_calmness()` gives each monster the one of the table entry
-nearest its x, from the level's own row, or for a warp zone the row of the
-level whose chunk it shares. On a window wider than 320 pixels, "on the
-screen" is what is actually on it.
+`dave.c` is the original's Dave routine (`0x1b16`) carried over branch for
+branch, with its state flags in `dave->flags` (`DS:0x6156`: `DAVE_FL_JETPACK`,
+`_CLIMB`, `_GROUND`, `_FALL`, `_JUMP`, `_ALIVE`, `_DYING`); `dave->state`,
+`face_direction` and the sprite fields are derived from them after every step
+for the drawing. Do not "fix" its quirks, they are what makes a demo replay:
+
+- The direction is a latch (`dave->dir`, `DS:0x57e2`): every step with a
+  direction held sets it, and Dave consumes it when he acts. He acts on the
+  ground every third step, jumping or on a tree every second, falling or
+  flying every step (`act_count`, `DS:0x5794`). So up held jumps again on
+  landing, up pressed in the air is kept for the landing, and a side latched
+  while falling keeps him drifting until something blocks it.
+- Every collision is the original's probe points on the original's tile
+  types (`dave_type()`: brick, deadly, empty; `dave_climbable()` for trees),
+  found by `tile_at()`. The jump is its table (`dave_jump_dy[]`, `DS:0xba`),
+  walking is 2 pixels a step, falling 1, flying 1, a ledge drops him 1 pixel
+  down and 1 sideways, and y wraps at 256 (he falls out of the bottom and back
+  in at the top). Fire and water kill him in his own act (`DAVE_FL_DYING`),
+  he blows up on the next step, and the life ends `DAVE_DEATH_STEPS` (300)
+  steps after the explosion.
+- `dave->scroll` is the original's screen, in columns (`dave_check_scroll()`,
+  `0x44b0`): it moves 15 columns once Dave is past x 280 on it, or under x 32,
+  right after each sideways step. The port draws its own camera, but the
+  monsters, the shots and `tile_at()` go by this one, so the game plays the
+  same on any window. Levels 4, 7 and 9 and every warp zone start him falling
+  (`g_level_start_falls[]`, `DS:0x118`), a warp zone on the column in
+  `g_warp_start_scroll[]` (`DS:0x192`).
+- The pad's climb-only up (`climb_up` without `jump`) sets `dir_no_jump`:
+  that latch climbs and flies but never starts a jump.
+
+## Monsters and shots
+
+The monsters are the original's monster routine (`0x2b87`): a monster moves
+one entry of its level's path every `MONSTER_MOVE_STEPS` (5) steps, its sprite
+changes every second move, and it starts where the original's monster table
+puts it (`0x25b66`, `DS:0x5742` at run time: enabled, x, y, path offset,
+calmness, four of each). The `.ddt` files do not carry that, so
+`game_assign_monster_calmness()` hands each monster the entry nearest its x,
+from the level's own row or, for a warp zone, the row of the level whose chunk
+it shares, together with the level's monster size (`g_monster_width[]` and
+`g_monster_height[]`, `DS:0x146` and `0x156`).
+
+On the steps it moves, if it is on the original's screen (`0 <= x - view_x <
+340`, `view_x` being `dave->scroll` in pixels) and its plasma is gone, its
+countdown drops by one, and once it is under one, and only while Dave is
+alive, it fires and the count restarts from its calmness: from 16 pixels left
+of it, or from its right edge, halfway down its height, unless that point is
+in a brick. A shot (`0x2e1b`) moves 2 pixels a step and is gone when a brick
+is 2 pixels ahead of its left edge or 16 past it; Dave's bullet also when it
+leaves the original's screen. `game_level()` runs a step in the original's
+order: the fire button (`game_fire_bullet()`, before Dave moves), Dave, the
+monsters, the shots, then `game_do_collisions()` (`0x35ed`): a monster within
+`width` of Dave's left and 13 of his right, `height` above him and 16 below,
+blows both up; the bullet hits a monster within 5 of its left, `width` to its
+right, 2 above and `height` below, for 100 points times the level; a plasma
+hits Dave within 15 of his left, 12 of his right, 2 above and 15 below.
 
 ## CRT filters
 
@@ -476,9 +520,9 @@ The font is in every folder, from the original's font for that mode (see
   `get_keys()` in `game.c` acts on. The window losing the focus (or being
   minimised) raises `focus_lost`, and a level or the warp corridor then opens
   the pause menu through `game_wants_pause()`, as Escape does.
-- Jump is edge triggered in `dave.c` (`jump_pressed`, `key_up_prev`): it starts
-  on a fresh press while grounded and a press in the air is dropped, never
-  buffered for the landing.
+- Up held jumps again on every landing and up pressed in the air is kept
+  for the landing, as in the original (see "Dave's movement"); do not bring
+  back an edge triggered jump, a demo would no longer replay.
 - Up is split on purpose. The keyboard "up" both jumps and climbs (faithful to
   the original); a pad's up feeds `keys_state.climb_up`, which only climbs and
   flies, and only the pad's `A` jumps. Keep the two apart.

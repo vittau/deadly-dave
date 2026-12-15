@@ -5,46 +5,29 @@
 #include "bullet.h"
 
 
-static int bullet_collision_right(bullet_t *bullet, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT]) {
-    int idx = 0;
-    for (idx = 0; idx < TILEMAP_WIDTH * TILEMAP_HEIGHT; idx++) {
-        if (map[idx].sprites[0] != 0 && map[idx].mod == BRICK) {
-            if(map[idx].is_inside(&map[idx], bullet->tile->x+10, bullet->tile->y+1)) {
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
-static int bullet_collision_left(bullet_t *bullet, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT]) {
-    int idx = 0;
-    for (idx = 0; idx < TILEMAP_WIDTH * TILEMAP_HEIGHT; idx++) {
-        if (map[idx].sprites[0] != 0 && map[idx].mod == BRICK) {
-            if (map[idx].is_inside(&map[idx], bullet->tile->x - 2, bullet->tile->y + 1)) {
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
+/*
+ * The original's shot routine (0x2e1b), one step: a shot about to fly into a
+ * brick, 2 pixels ahead of its left edge or 16 past it to the right, is gone
+ * instead of moving; otherwise it moves 2 pixels, and is gone once it is
+ * outside min_x..max_x (only Dave's bullet has such a range: the original's
+ * screen). scroll is the original's screen, which it finds the brick by.
+ * One off the map altogether is gone as well.
+ */
 static void bullet_tick(bullet_t *bullet, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT],
-        int deadzone_left, int deadzone_right) {
+        int min_x, int max_x, int scroll) {
+    int probe_x;
+
     if (bullet->state == BULLET_STATE_DEAD) {
         return;
     }
-    bullet->tile->x+=bullet->speed_x;
-
-    if (bullet->tile->x >= deadzone_right) {
+    probe_x = (bullet->speed_x < 0) ? bullet->tile->x - 2 : bullet->tile->x + 16;
+    if (tile_at(map, probe_x, bullet->tile->y + 1, scroll) == NULL ||
+            tile_is_solid_at(map, probe_x, bullet->tile->y + 1, scroll)) {
         bullet->state = BULLET_STATE_DEAD;
+        return;
     }
-
-    if (bullet->tile->x <= deadzone_left) {
-        bullet->state = BULLET_STATE_DEAD;
-    }
-
-    if (bullet_collision_right(bullet, map) || bullet_collision_left(bullet, map)) {
+    bullet->tile->x += bullet->speed_x;
+    if (bullet->tile->x < min_x || bullet->tile->x > max_x) {
         bullet->state = BULLET_STATE_DEAD;
     }
 }

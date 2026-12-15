@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -126,14 +127,11 @@ static highscore_table_t g_highscores;
 static demo_t g_demo;
 static int g_demo_active;
 /*
- * The demos the attract mode picks from. All five of the original's are in
- * res/demos, but only these two play through on this port: its Dave is a
- * reconstruction, not the original's code, so a few pixels of difference
- * build up over a demo, and in demos 1, 2 and 5 they end with him walking
- * into a fire the original's Dave jumped. A demo recorded with -record on this
- * port plays back exactly; add its number here.
+ * The demos the attract mode picks from: the original's five, in res/demos.
+ * Dave, the monsters and the shots follow the original's own rules, so each
+ * plays out frame for frame as it does in the original.
  */
-static const int g_attract_demos[] = { 3, 4 };
+static const int g_attract_demos[] = { 1, 2, 3, 4, 5 };
 #define ATTRACT_DEMO_COUNT ((int)(sizeof(g_attract_demos) / sizeof(g_attract_demos[0])))
 /*
  * -record (a development build only, see main.c): the number of the demo the
@@ -1437,49 +1435,152 @@ static void game_do_map(tile_t *map) {
     }
 }
 
+static int game_monster_table_level(game_context_t *game);
+
+static int game_dave_alive(const game_context_t *game) {
+    return !game->dave->on_fire &&
+        game->dave->state != DAVE_STATE_BURNING && game->dave->state != DAVE_STATE_DEAD;
+}
+
+/*
+ * A monster's plasma flies until it meets a brick, as in the original, which
+ * looks for one in the row above or below once it is past an end of the level
+ * (see tile_at()); it is gone once it is off the map altogether.
+ */
+
 static void game_do_plasmas(game_context_t *game, tile_t *map) {
     for (int i = 0; i < MAX_MONSTERS; i++) {
-        if (game->monsters[i] != NULL) {
-            if (game->monsters[i]->plasma != NULL) {
-                if (game->monsters[i]->plasma->is_dead(game->monsters[i]->plasma)) {
-                    plasma_destroy(game->monsters[i]->plasma);
-                    game->monsters[i]->plasma = NULL;
-                } else {
-                    /*
-                     * The range is measured from where it was fired, like the
-                     * original 320 pixel view did, so a wider viewport does not
-                     * make a plasma travel further.
-                     */
-                    int reach = DISPLAY_BASE_WIDTH + 80;
-                    plasma_t *plasma = game->monsters[i]->plasma;
-                    plasma->tick(plasma, map, plasma->spawn_x - reach, plasma->spawn_x + reach);
-                }
-            }
+        monster_t *monster = game->monsters[i];
+
+        if (monster == NULL || monster->plasma == NULL) {
+            continue;
+        }
+        monster->plasma->tick(monster->plasma, map, INT_MIN, INT_MAX, game->dave->scroll);
+        /* Gone at once, so the monster may fire again on its next move. */
+        if (monster->plasma->is_dead(monster->plasma)) {
+            plasma_destroy(monster->plasma);
+            monster->plasma = NULL;
         }
     }
 }
 
-static void game_do_bullets(game_context_t *game, tile_t *map, keys_state_t *keys) {
-    if (game->bullet != NULL) {
-        /* Same as the plasma: the bullet's range is the original one. */
-        int reach = DISPLAY_BASE_WIDTH;
-        game->bullet->tick(game->bullet, map,
-            game->bullet->spawn_x - reach, game->bullet->spawn_x + reach);
+/* The bullet flies across the original's screen and is gone past either edge. */
+static void game_do_bullets(game_context_t *game, tile_t *map) {
+    int screen_left = game->dave->scroll * TILE_SIZE;
 
-        if (game->bullet->is_dead(game->bullet)) {
-            bullet_destroy(game->bullet);
-            game->bullet = NULL;
+    if (game->bullet == NULL) {
+        return;
+    }
+    game->bullet->tick(game->bullet, map, screen_left, screen_left + DISPLAY_BASE_WIDTH, game->dave->scroll);
+    if (game->bullet->is_dead(game->bullet)) {
+        bullet_destroy(game->bullet);
+        game->bullet = NULL;
+    }
+}
+
+/*
+ * The fire button (the end of 0x4827): with the gun, no bullet in flight and
+ * Dave alive and neither at the very top nor at the bottom of the screen, a
+ * bullet starts where the original's does, unless that is inside a brick.
+ */
+static void game_fire_bullet(game_context_t *game, tile_t *map, keys_state_t *keys) {
+    dave_t *dave = game->dave;
+    int x = (dave->face == 0) ? dave->tile->x - 10 : dave->tile->x + 20;
+    int y = dave->tile->y + 7;
+
+    if (!keys->fire || !dave->has_gun || game->bullet != NULL || !game_dave_alive(game)) {
+        return;
+    }
+    if (dave->tile->y <= 8 || dave->tile->y >= 170 || tile_is_solid_at(map, x, y + 1, dave->scroll)) {
+        return;
+    }
+    game->bullet = (dave->face == 0) ? bullet_create_left(x, y) : bullet_create_right(x, y);
+}
+
+static void game_burn_dave(game_context_t *game) {
+    dave_burn(game->dave);
+    g_soundfx->stop(g_soundfx);
+    g_soundfx->play(g_soundfx, TUNE_EXPLOSION);
+}
+
+/*
+ * Who touches whom, as the original's 0x35ed decides it, on the original's
+ * screen: a monster from x 320 on is out of play. NO ENEMIES takes the
+ * monsters out of it and GOD MODE lets them and their plasma through Dave.
+ */
+static void game_do_collisions(game_context_t *game) {
+    dave_t *dave = game->dave;
+    int screen_left = dave->scroll * TILE_SIZE;
+    int level = game_monster_table_level(game);
+
+    if (g_assist == ASSIST_NO_ENEMIES) {
+        return;
+    }
+
+    /* A monster on Dave: both blow up. Its box is the level's monster size, his 13 by 16. */
+    if (g_assist != ASSIST_GOD_MODE && game_dave_alive(game)) {
+        for (int i = 0; i < MAX_MONSTERS; i++) {
+            monster_t *monster = game->monsters[i];
+            int dx;
+            int dy;
+
+            if (monster == NULL || !monster->is_alive(monster) ||
+                    monster->tile->x - screen_left >= DISPLAY_BASE_WIDTH) {
+                continue;
+            }
+            dx = monster->tile->x - dave->tile->x;
+            dy = monster->tile->y - dave->tile->y;
+            if (dx > -monster->width && dx < 13 && dy > -monster->height && dy < 16) {
+                monster->on_fire = 1;
+                game_burn_dave(game);
+            }
         }
-    } else {
-        /* A Dave that is exploding (BURNING) or already gone cannot shoot. */
-        if (keys->fire && game->dave->has_gun &&
-            game->dave->state != DAVE_STATE_BURNING && game->dave->state != DAVE_STATE_DEAD) {
-            if (game->dave->face_direction == DAVE_DIRECTION_LEFT ||
-                game->dave->face_direction == DAVE_DIRECTION_FRONTL) {
-                game->bullet = bullet_create_left(game->dave->tile->x - 8, game->dave->tile->y + 8);
-            } else if (game->dave->face_direction == DAVE_DIRECTION_RIGHT ||
-                game->dave->face_direction == DAVE_DIRECTION_FRONTR) {
-                game->bullet = bullet_create_right(game->dave->tile->x + 8, game->dave->tile->y + 8);
+    }
+
+    /* Dave's bullet into a monster. */
+    if (game->bullet != NULL) {
+        for (int i = 0; i < MAX_MONSTERS; i++) {
+            monster_t *monster = game->monsters[i];
+            int dx;
+            int dy;
+
+            if (monster == NULL || !monster->is_alive(monster) ||
+                    monster->tile->x - screen_left >= DISPLAY_BASE_WIDTH) {
+                continue;
+            }
+            dx = game->bullet->tile->x - monster->tile->x;
+            dy = game->bullet->tile->y - monster->tile->y;
+            if (dx > -6 && dx < monster->width && dy > -3 && dy < monster->height) {
+                bullet_destroy(game->bullet);
+                game->bullet = NULL;
+                monster->on_fire = 1;
+                if (level >= 1 && level <= TOTAL_LEVELS) {
+                    game_add_score(game, level * 100);
+                }
+                g_soundfx->stop(g_soundfx);
+                g_soundfx->play(g_soundfx, TUNE_EXPLOSION);
+                break;
+            }
+        }
+    }
+
+    /* A plasma into Dave. */
+    if (g_assist != ASSIST_GOD_MODE && game_dave_alive(game)) {
+        for (int i = 0; i < MAX_MONSTERS; i++) {
+            monster_t *monster = game->monsters[i];
+            int dx;
+            int dy;
+
+            if (monster == NULL || monster->plasma == NULL) {
+                continue;
+            }
+            dx = monster->plasma->tile->x - dave->tile->x;
+            dy = monster->plasma->tile->y - dave->tile->y;
+            if (dx > -16 && dx < 13 && dy > -3 && dy < 16) {
+                plasma_destroy(monster->plasma);
+                monster->plasma = NULL;
+                game_burn_dave(game);
+                break;
             }
         }
     }
@@ -1614,6 +1715,36 @@ static int game_level_has_secret(int level) {
  * original: a warp drops him into the next level that has a warp zone, and
  * level 10's wraps around to level 3 (5->8, 8->9, 9->10, 10->3).
  */
+/*
+ * Whether Dave starts a life falling (the original's per level flags at
+ * DS:0x118): levels 4, 7 and 9 drop him in, and so does every warp zone.
+ */
+static const unsigned char g_level_start_falls[TOTAL_LEVELS] = { 0, 0, 0, 1, 0, 0, 1, 0, 1, 0 };
+
+static int game_dave_starts_falling(const game_context_t *game) {
+    if (game->level_secret_state == SECRET_LEVEL_ENTER) {
+        return 1;
+    }
+    if (game->level < 1 || game->level > TOTAL_LEVELS) {
+        return 0;
+    }
+    return g_level_start_falls[game->level - 1];
+}
+
+/*
+ * The column the original's screen starts a life on (DS:0x192): the start of
+ * the level, or in a warp zone the column its view opens on, by the level the
+ * warp was entered from.
+ */
+static const unsigned char g_warp_start_scroll[TOTAL_LEVELS] = { 0, 0, 0, 0, 42, 0, 0, 67, 71, 11 };
+
+static int game_dave_start_scroll(const game_context_t *game) {
+    if (game->level_secret_state != SECRET_LEVEL_ENTER || game->level < 1 || game->level > TOTAL_LEVELS) {
+        return 0;
+    }
+    return g_warp_start_scroll[game->level - 1];
+}
+
 static int game_warp_exit_level(int level) {
     switch (level) {
     case 5:
@@ -1727,7 +1858,12 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
         keys->jetpack = demo_button(&game->jetpack_button_timer, keys->jetpack_held, alive);
     }
 
-    // Tick dave, monsters, and all block tiles in map
+    /*
+     * One pass of the original's main loop, in its order: the fire button
+     * (read with the keys, before Dave moves), Dave, the monsters, the shots,
+     * then who touches whom.
+     */
+    game_fire_bullet(game, map, keys);
     game->dave->solid_hazards = (g_assist == ASSIST_GOD_MODE);
     game->dave->tick(game->dave, map, keys->left, keys->right, keys->jump, keys->climb_up, keys->down, keys->jetpack);
     /* After Dave moved and before anything is drawn, so he never lags the view by a step. */
@@ -1740,10 +1876,11 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
         monster_world_t world;
 
         world.dave_x = game->dave->tile->x;
-        world.dave_alive = !game->dave->on_fire &&
-            game->dave->state != DAVE_STATE_BURNING && game->dave->state != DAVE_STATE_DEAD;
-        world.view_x = game_view_x(game);
-        world.view_width = display_width();
+        world.dave_alive = game_dave_alive(game);
+        /* The original's screen, whatever the window shows (see dave_check_scroll()). */
+        world.view_x = game->dave->scroll * TILE_SIZE;
+        world.view_width = DISPLAY_BASE_WIDTH;
+        world.map = map;
         for (int i = 0; i < MAX_MONSTERS; i++) {
             if (game->monsters[i] != NULL) {
                 game->monsters[i]->tick(game->monsters[i], &world);
@@ -1755,17 +1892,13 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
     if (g_assist != ASSIST_NO_ENEMIES) {
         game_do_plasmas(game, map);
     }
-    game_do_bullets(game, map, keys);
+    game_do_bullets(game, map);
+    game_do_collisions(game);
 
     if (dave->is_dead(game->dave)) {
         if (g_assist != ASSIST_INFINITE_LIVES) {
             game->lives--;
         }
-        game->dave->state = DAVE_STATE_STANDING;
-        game->dave->jump_state = 0;
-        game->dave->step_count = 0;
-        game->dave->on_fire = 0;
-
         if (game->lives == 0) {
             return game_end_run(game, 0);
         }
@@ -1799,7 +1932,7 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
                 g_soundfx->play(g_soundfx, TUNE_GOT_SOMETHING);
 
             } else if (map[idx].mod == JETPACK) {
-                game->dave->jetpack_bars = 900;
+                dave_add_jetpack(game->dave);
                 map[idx].mod = 0;
                 map[idx].sprites[0] = 0;
                 g_soundfx->play(g_soundfx, TUNE_GOT_SOMETHING);
@@ -1811,13 +1944,6 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
                     return G_STATE_WARP_START;
                 }
 
-            } else if (map[idx].mod == FIRE) {
-                /* In GOD MODE fire is solid instead (see dave_is_solid()). */
-                if (game->dave->on_fire != 1 && g_assist != ASSIST_GOD_MODE) {
-                    game->dave->on_fire = 1;
-                    g_soundfx->stop(g_soundfx);
-                    g_soundfx->play(g_soundfx, TUNE_OUCH);
-                }
             } else if (map[idx].mod == CLIMB) {
                 game->dave->on_tree = 1;
             }
@@ -1845,56 +1971,6 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
             return G_STATE_WARP_START;
         } else {
             game->dave->tile->x = (16 * 99);
-        }
-    }
-
-    // In game mechanics when dave falls under the screen he will appear on top like a loop
-    if (game->dave->tile->y > 200) {
-        game->dave->tile->y = -20;
-    }
-
-    /*
-     * Hidden monsters cannot be shot or touched, and in GOD MODE neither a
-     * monster nor its plasma does anything to Dave: they go through him.
-     */
-    for (int idx = 0; idx < 5 && g_assist != ASSIST_NO_ENEMIES; idx++) {
-        if (game->monsters[idx] != NULL) {
-            if (game->bullet != NULL) {
-                if (collision_detect(game->bullet->tile, game->monsters[idx]->tile)) {
-                    if (game->monsters[idx]->on_fire != 1) {
-                        bullet_destroy(game->bullet);
-                        game->bullet = NULL;
-                        game->monsters[idx]->on_fire = 1;
-                        g_soundfx->stop(g_soundfx);
-                        g_soundfx->play(g_soundfx, TUNE_EXPLOSION);
-                    }
-                }
-            }
-
-            if (g_assist != ASSIST_GOD_MODE &&
-                    collision_detect(game->dave->tile, game->monsters[idx]->tile)) {
-                if (game->monsters[idx]->is_alive(game->monsters[idx])) {
-                    game->dave->on_fire = 1;
-                    game->monsters[idx]->on_fire = 1;
-                    g_soundfx->stop(g_soundfx);
-                    g_soundfx->play(g_soundfx, TUNE_EXPLOSION);
-                }
-            }
-        }
-    }
-
-    for (int idx = 0; idx < MAX_MONSTERS &&
-            g_assist != ASSIST_NO_ENEMIES && g_assist != ASSIST_GOD_MODE; idx++) {
-        if (game->monsters[idx] != NULL) {
-            if (game->monsters[idx]->plasma != NULL) {
-                if (collision_detect(game->dave->tile, game->monsters[idx]->plasma->tile)) {
-                    plasma_destroy(game->monsters[idx]->plasma);
-                    game->monsters[idx]->plasma = NULL;
-                    game->dave->on_fire = 1;
-                    g_soundfx->stop(g_soundfx);
-                    g_soundfx->play(g_soundfx, TUNE_EXPLOSION);
-                }
-            }
         }
     }
 
@@ -1993,29 +2069,37 @@ static int game_warp(game_context_t *game, tile_t *map, keys_state_t *keys) {
 
 /*
  * The original's monster table (UNPACKED_DAVE.EXE at 0x25b66, 80 bytes a level:
- * enabled, x, y, path offset and calmness, four of each) holds how calm each
- * monster is, which the .ddt files do not carry. Only the x and the calmness
- * are kept, by level; a monster loaded from a .ddt takes the calmness of the
- * entry nearest its x.
+ * enabled, x, y, path offset and calmness, four of each), which the .ddt files
+ * do not carry: where each monster starts, where in its level's path it starts
+ * and how calm it is. A monster loaded from a .ddt takes the entry nearest its
+ * x; its path is the level's own, the one monster.c holds for its kind.
  */
 typedef struct monster_calmness_struct {
     int x;
+    int y;
+    int path;
     int calmness;
 } monster_calmness_t;
 
 #define MONSTER_TABLE_SLOTS 4
 static const monster_calmness_t g_monster_calmness[TOTAL_LEVELS][MONSTER_TABLE_SLOTS] = {
-    { {0, 0} },                                              /* level 1  */
-    { {0, 0} },                                              /* level 2  */
-    { {951, 20}, {711, 20} },                                /* level 3  */
-    { {515, 1} },                                            /* level 4  */
-    { {240, 10}, {520, 10}, {788, 10}, {1472, 10} },         /* level 5  */
-    { {158, 10}, {457, 10}, {694, 10}, {662, 10} },          /* level 6  */
-    { {76, 25}, {259, 8}, {743, 8}, {855, 1} },              /* level 7  */
-    { {846, 5}, {1136, 2}, {1350, 2} },                      /* level 8  */
-    { {563, 20}, {709, 10}, {788, 5}, {1102, 10} },          /* level 9  */
-    { {709, 20}, {1040, 20}, {1323, 10}, {819, 10} }         /* level 10 */
+    { {0, 0, 0, 0} },                                                           /* level 1  */
+    { {0, 0, 0, 0} },                                                           /* level 2  */
+    { {951, 69, 0, 20}, {711, 69, 0, 20} },                                     /* level 3  */
+    { {515, 46, 0, 1} },                                                        /* level 4  */
+    { {240, 60, 0, 10}, {520, 60, 0, 10}, {788, 66, 0, 10}, {1472, 68, 0, 10} }, /* level 5  */
+    { {158, 142, 0, 10}, {457, 144, 0, 10}, {694, 142, 0, 10}, {662, 44, 0, 10} }, /* level 6 */
+    { {76, 48, 0, 25}, {259, 31, 0, 8}, {743, 60, 0, 8}, {855, 60, 0, 1} },     /* level 7  */
+    { {846, 100, 0, 5}, {1136, 50, 0, 2}, {1350, 40, 0, 2} },                   /* level 8  */
+    { {563, 143, 0, 20}, {709, 143, 8, 10}, {788, 143, 0, 5}, {1102, 143, 8, 10} }, /* level 9 */
+    { {709, 144, 0, 20}, {1040, 64, 0, 20}, {1323, 96, 0, 10}, {819, 44, 0, 10} }  /* level 10 */
 };
+/*
+ * The size the original gives each level's monsters (DS:0x146 and 0x156): the
+ * box it collides with and where its plasma starts.
+ */
+static const unsigned char g_monster_width[TOTAL_LEVELS] = { 32, 144, 28, 21, 22, 22, 14, 12, 16, 14 };
+static const unsigned char g_monster_height[TOTAL_LEVELS] = { 16, 14, 15, 18, 22, 20, 5, 8, 15, 16 };
 /* A table entry this far from a monster is some other monster's. */
 #define MONSTER_CALMNESS_REACH 48
 
@@ -2060,8 +2144,14 @@ static void game_assign_monster_calmness(game_context_t *game) {
                 best_distance = distance;
             }
         }
-        monster_set_calmness(monster, best >= 0 ?
-            g_monster_calmness[level - 1][best].calmness : MONSTER_DEFAULT_CALMNESS);
+        if (best >= 0) {
+            const monster_calmness_t *entry = &g_monster_calmness[level - 1][best];
+
+            monster_set_original(monster, entry->x, entry->y, entry->path, entry->calmness,
+                g_monster_width[level - 1], g_monster_height[level - 1]);
+        } else {
+            monster_set_calmness(monster, MONSTER_DEFAULT_CALMNESS);
+        }
     }
 }
 
@@ -2230,8 +2320,8 @@ static int game_load_current_level(game_context_t *game, tile_t *map) {
         return rc;
     }
 
-    game->dave->tile->x = game->dave->default_x;
-    game->dave->tile->y = game->dave->default_y;
+    dave_spawn(game->dave, game->dave->default_x, game->dave->default_y, game_dave_starts_falling(game),
+        game_dave_start_scroll(game));
     /* Only the warp corridor mutes Dave; a level jumped to straight out of it must not stay muted. */
     game->dave->mute = 0;
     game->scroll_offset = 0;
@@ -2641,8 +2731,8 @@ static int game_state_step(game_context_t *game, tile_t *map, keys_state_t *key_
         next_state = G_STATE_LEVEL_START;
 
     } else if (state == G_STATE_LEVEL_START) {
-        game->dave->tile->x = game->dave->default_x;
-        game->dave->tile->y = game->dave->default_y;
+        dave_spawn(game->dave, game->dave->default_x, game->dave->default_y, game_dave_starts_falling(game),
+        game_dave_start_scroll(game));
         game->scroll_offset = 0;
         game->blinking_timer = 0;
         game_set_scroll_to_dave(game);
@@ -2674,7 +2764,8 @@ static int game_state_step(game_context_t *game, tile_t *map, keys_state_t *key_
             return G_STATE_QUIT_NOW;
         }
         if (game->in_warp != WARP_RIGHT) {
-            game->dave->face_direction = DAVE_DIRECTION_FRONT;
+            /* Down a warp he drops from the top of the screen. */
+            dave_spawn(game->dave, game->dave->tile->x, game->dave->tile->y, 1, 0);
         }
         /* The corridor is the original 320 pixel wide screen, whatever the window. */
         game->view_columns = DISPLAY_BASE_WIDTH / TILE_SIZE;

@@ -14,7 +14,7 @@ typedef struct plasma_struct {
     int spawn_x;
 
     void (*tick)(struct plasma_struct *plasma, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT],
-        int deadzone_left, int deadzone_right);
+        int min_x, int max_x, int scroll);
     int (*is_dead)(struct plasma_struct *plasma);
     int (*get_sprite)(struct plasma_struct *plasma);
 } plasma_t;
