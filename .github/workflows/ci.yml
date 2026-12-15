@@ -1,0 +1,150 @@
+name: ci
+
+# Every push to a branch and every pull request: the three builds and the unit
+# tests, so a warning MSVC alone reports or a broken test shows up now rather
+# than on the next release tag (release.yml only runs on those).
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The version CMakeLists.txt fetches, so the Makefile build is checked against
+  # the same SDL the releases link.
+  SDL_VERSION: 3.4.16
+
+jobs:
+  linux:
+    name: Linux (make, tests, sanitizers)
+    runs-on: ubuntu-24.04
+    env:
+      SDL_PREFIX: /home/runner/sdl3
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build build-essential pkg-config libgl1-mesa-dev \
+            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
+            libxfixes-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libdecor-0-dev \
+            libasound2-dev libpulse-dev libdbus-1-dev libudev-dev \
+            libdrm-dev libgbm-dev libegl1-mesa-dev
+
+      # Ubuntu does not package SDL3 yet, so it is built once and cached.
+      - uses: actions/cache@v6
+        id: sdl-cache
+        with:
+          path: ${{ env.SDL_PREFIX }}
+          key: sdl3-${{ env.SDL_VERSION }}-ubuntu-24.04
+
+      - name: Build SDL3
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "release-$SDL_VERSION" https://github.com/libsdl-org/SDL sdl-src
+          cmake -S sdl-src -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$SDL_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+          cmake --build sdl-build --parallel
+          cmake --install sdl-build
+
+      - name: Point pkg-config and the loader at SDL3
+        run: |
+          echo "PKG_CONFIG_PATH=$SDL_PREFIX/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$SDL_PREFIX/lib" >> "$GITHUB_ENV"
+
+      - name: Build the game
+        run: make EXTRA_CFLAGS=-Werror
+
+      - name: Build the tests
+        run: make -C tests EXTRA_CFLAGS=-Werror
+
+      # test_monster opens a window, the others are pure.
+      - name: Run the tests
+        working-directory: tests
+        run: |
+          for t in test_display test_filter test_config test_highscore test_invfreq; do
+            echo "::group::$t"
+            ./$t
+            echo "::endgroup::"
+          done
+
+      - name: Run the tests under ASan and UBSan
+        working-directory: tests
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          make clean
+          make EXTRA_CFLAGS="-Werror -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" \
+               EXTRA_LDFLAGS="-fsanitize=address,undefined"
+          for t in test_display test_filter test_config test_highscore test_invfreq; do
+            echo "::group::$t"
+            ./$t
+            echo "::endgroup::"
+          done
+
+  macos:
+    name: macOS (make, tests)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install SDL3
+        run: brew install sdl3 pkgconf
+
+      - name: Build the game
+        run: make EXTRA_CFLAGS=-Werror
+
+      - name: Build and run the tests
+        run: |
+          make -C tests EXTRA_CFLAGS=-Werror
+          cd tests
+          for t in test_display test_filter test_config test_highscore test_invfreq; do
+            echo "::group::$t"
+            ./$t
+            echo "::endgroup::"
+          done
+
+  windows:
+    name: Windows (CMake, MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up the MSVC environment
+        # The same developer shell release.yml enters; see the note there.
+        shell: pwsh
+        run: |
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw 'Visual Studio with the C++ build tools was not found' }
+
+          Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
+
+          Get-ChildItem env: | ForEach-Object {
+            if ($before[$_.Name] -ne $_.Value) {
+              "$($_.Name)=$($_.Value)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+      - name: Build
+        run: cmake --build build --parallel
