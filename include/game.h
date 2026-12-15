@@ -91,6 +91,12 @@ typedef struct keys_state_struct {
     int32_t menu_down;
     /* The jetpack key or button held, which only a demo recording reads. */
     int32_t jetpack_held;
+    /*
+     * One shots for the window, which game.c acts on: Cmd/Alt+Enter toggles
+     * full screen and F5 cycles the scaling.
+     */
+    int32_t toggle_fullscreen;
+    int32_t toggle_scale;
 } keys_state_t;
 
 typedef struct game_context_struct {

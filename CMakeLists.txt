@@ -47,8 +47,8 @@ if (WIN32)
   set(DEADLY_DAVE_RC "${deadly-dave_BINARY_DIR}/deadly-dave.rc")
 endif()
 
-set(DEADLY_DAVE_SOURCES "main.c" "game.c" "config.c" "demo.c" "highscore.c" "display.c" "filter.c"
-    "composite.c" "ntsc.c" "invfreq.c" "monster.c" "plasma.c" "tile.c" "dave.c" "soundfx.c"
+set(DEADLY_DAVE_SOURCES "main.c" "game.c" "config.c" "demo.c" "highscore.c" "input.c" "display.c" "filter.c"
+    "composite.c" "ntsc.c" "invfreq.c" "pacer.c" "monster.c" "plasma.c" "tile.c" "dave.c" "soundfx.c"
     "bullet.c")
 if (WIN32)
   list(APPEND DEADLY_DAVE_SOURCES "${DEADLY_DAVE_RC}")

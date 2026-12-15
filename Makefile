@@ -11,8 +11,10 @@ H_FILES += include/display.h
 H_FILES += include/filter.h
 H_FILES += include/game.h
 H_FILES += include/highscore.h
+H_FILES += include/input.h
 H_FILES += include/invfreq.h
 H_FILES += include/monster.h
+H_FILES += include/pacer.h
 H_FILES += include/ntsc.h
 H_FILES += include/plasma.h
 H_FILES += include/soundfx.h
@@ -23,6 +25,7 @@ C_FILES += game.c
 C_FILES += config.c
 C_FILES += demo.c
 C_FILES += highscore.c
+C_FILES += input.c
 C_FILES += display.c
 C_FILES += filter.c
 C_FILES += composite.c
@@ -33,6 +36,7 @@ C_FILES += bullet.c
 C_FILES += monster.c
 C_FILES += plasma.c
 C_FILES += invfreq.c
+C_FILES += pacer.c
 C_FILES += soundfx.c
 
 
