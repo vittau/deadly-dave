@@ -25,10 +25,11 @@ static void check_empty(void) {
     state.y = 96;
     state.flags = 0x24;
     state.lives = 3;
-    expect_line("empty", &state, "3 32 96 24 0 3 m:- s:-");
+    state.sprite = 56;
+    expect_line("empty", &state, "3 32 96 24 56 0 3 m:- s:-");
     state.flags = 0;
     state.score = 99999;
-    expect_line("dead", &state, "3 32 96 00 99999 3 m:- s:-");
+    expect_line("dead", &state, "3 32 96 00 56 99999 3 m:- s:-");
 }
 
 /* The two games number their monsters and shots differently: both lists come out sorted, by x then y. */
@@ -47,7 +48,7 @@ static void check_sorted(void) {
     state.shot_count = 2;
     state.shots[0][0] = 502; state.shots[0][1] = 85;
     state.shots[1][0] = -14; state.shots[1][1] = 85;
-    expect_line("sorted", &state, "9 -3 250 30 0 0 m:711,69;711,70;951,69 s:-14,85;502,85");
+    expect_line("sorted", &state, "9 -3 250 30 0 0 0 m:711,69;711,70;951,69 s:-14,85;502,85");
     /* Sorting works on a copy. */
     if (state.monsters[0][0] != 951 || state.shots[1][0] != -14) {
         printf("  FAIL: trace_format() changed the state \n");
@@ -109,8 +110,8 @@ static void check_files(void) {
             }
             line[strcspn(line, "\r\n")] = '\0';
             memset(&state, 0, sizeof(state));
-            if (sscanf(line, "%d %d %d %x %ld %d m:%255s s:%255s", &state.level, &state.x, &state.y,
-                    &state.flags, &state.score, &state.lives, monsters, shots) != 8) {
+            if (sscanf(line, "%d %d %d %x %d %ld %d m:%255s s:%255s", &state.level, &state.x, &state.y,
+                    &state.flags, &state.sprite, &state.score, &state.lives, monsters, shots) != 9) {
                 printf("  FAIL: %s: unreadable line \"%s\" \n", path, line);
                 failures++;
                 break;

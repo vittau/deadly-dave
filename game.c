@@ -237,6 +237,7 @@ static int demo_verify_step(game_context_t *game, int finished) {
     state.x = game->dave->tile->x;
     state.y = game->dave->tile->y;
     state.flags = game->dave->flags;
+    state.sprite = game->dave->sprite;
     state.score = (long)game->score;
     /* The original counts the lives besides the one being played. */
     state.lives = (int)game->lives - 1;
@@ -621,7 +622,9 @@ static void draw_dave_offset(dave_t *dave, int view_x) {
     int sprite = dave->tile->get_sprite(dave->tile);
 
     if (sprite != 0) {
-        render_tile_idx(sprite, dave->tile->x - view_x, dave->tile->y);
+        int y = (dave->state == DAVE_STATE_BURNING) ? dave->explosion_y : dave->tile->y;
+
+        render_tile_idx(sprite, dave->tile->x - view_x, y);
     }
 }
 
@@ -872,7 +875,7 @@ static int pause_menu_apply_option(game_context_t *game, tile_t *map, int option
          * A level with a secret twin gets an extra step on it before moving
          * on, so the sequence goes ...4, 5, 5S, 6... instead of skipping it.
          */
-        if (game_level_has_secret((int)game->level) && game->level_secret_state != SECRET_LEVEL_ENTER) {
+        if (game_level_has_secret((int)game->level) && game->level_secret_state == SECRET_LEVEL_NOT_VISITED) {
             game->level_secret_state = SECRET_LEVEL_ENTER;
         } else {
             game->level_secret_state = SECRET_LEVEL_NOT_VISITED;
@@ -1517,6 +1520,11 @@ static int game_adjust_scroll_to_dave(game_context_t *game) {
      * and decide if any scrolling is needed. 
      */
     else {
+        /*
+         * The original's thresholds (0x44b0): past x 280 or under x 32 on its
+         * screen, so on a 320 pixel picture (a 16:10 screen) the view slides
+         * on the very step the original's does, a column a step.
+         */
         int delta = (game->dave->tile->x - (game->scroll_offset * 16));
         if (delta > screen_width - (16 + 16 + 8) && game->scroll_offset < max_offset) {
             if ((max_offset -  game->scroll_offset) < 15) {
@@ -1526,7 +1534,7 @@ static int game_adjust_scroll_to_dave(game_context_t *game) {
             }
             return 1;
 
-        } else if (delta < (16 + 14) && game->scroll_offset > 0) {
+        } else if (delta < 32 && game->scroll_offset > 0) {
             if (game->scroll_offset < 15) {
                 game->scroll_remaining = (0 - game->scroll_offset);
             } else {
@@ -1608,6 +1616,7 @@ static void game_add_score(game_context_t *game, int value) {
         game->extra_life_score = game->score - game->score % EXTRA_LIFE_SCORE;
         if (game->lives < GAME_START_LIVES) {
             game->lives++;
+            g_soundfx->play(g_soundfx, TUNE_GOT_SOMETHING);
         }
     }
     if (game->score > SCORE_MAX) {
@@ -1708,6 +1717,9 @@ static int game_take_item(game_context_t *game, tile_t *tile, int kind, int spri
         return 1;
     }
     game_add_score(game, tile->score_value);
+    /* Every item cuts the sound playing short for its own, as in the original. */
+    g_soundfx->halt(g_soundfx);
+    g_soundfx->play(g_soundfx, TUNE_TREASURE);
     if (kind == TROPHY) {
         game->dave->has_trophy = 1;
         g_soundfx->play(g_soundfx, TUNE_GOT_TROPHY);
@@ -1718,8 +1730,6 @@ static int game_take_item(game_context_t *game, tile_t *tile, int kind, int spri
     } else if (kind == JETPACK) {
         dave_add_jetpack(game->dave);
         g_soundfx->play(g_soundfx, TUNE_GOT_SOMETHING);
-    } else {
-        g_soundfx->play(g_soundfx, TUNE_TREASURE);
     }
     tile->sprites[0] = 0;
     tile->mod = 0;
@@ -1753,7 +1763,6 @@ static int game_do_pickups(game_context_t *game, tile_t *map) {
 
 static void game_burn_dave(game_context_t *game, int flags) {
     dave_burn(game->dave, flags);
-    g_soundfx->stop(g_soundfx);
     g_soundfx->play(g_soundfx, TUNE_EXPLOSION);
 }
 
@@ -1811,7 +1820,6 @@ static void game_do_collisions(game_context_t *game) {
                 if (level >= 1 && level <= TOTAL_LEVELS) {
                     game_add_score(game, level * 100);
                 }
-                g_soundfx->stop(g_soundfx);
                 g_soundfx->play(g_soundfx, TUNE_EXPLOSION);
                 break;
             }
@@ -1964,21 +1972,6 @@ static int game_dave_start_scroll(const game_context_t *game) {
         return 0;
     }
     return g_warp_start_scroll[game->level - 1];
-}
-
-static int game_warp_exit_level(int level) {
-    switch (level) {
-    case 5:
-        return 8;
-    case 8:
-        return 9;
-    case 9:
-        return 10;
-    case 10:
-        return 3;
-    default:
-        return level + 1;
-    }
 }
 
 /*
@@ -2140,27 +2133,25 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
         return G_STATE_WARP_START;
     }
 
-    // Checking secret level (warp down) condition (left side)
-    if (game->dave->tile->x < 0) {
-        if (game->level_secret_state == SECRET_LEVEL_NOT_VISITED &&
-            game_level_has_secret(game->level)) {
-            g_soundfx->stop(g_soundfx);
-            game->in_warp = WARP_DOWN;
-            return G_STATE_WARP_START;
-        } else {
-            game->dave->tile->x = 0;
-        }
-    }
+    /*
+     * The way into a warp zone (0x32cb): off the left of the level along the
+     * hidden top row, or off its right on the last screen. A level that has
+     * no warp zone, a warp zone itself, or a level whose warp zone was
+     * already visited holds Dave at the edge instead.
+     */
+    {
+        dave_t *dave = game->dave;
+        int screen_x = dave->tile->x - dave->scroll * TILE_SIZE;
+        int left = dave->tile->y < 16 && dave->scroll == 0 && screen_x < 2;
+        int right = dave->scroll == 80 && screen_x > 306;
 
-    // Checking secret level (warp down) condition (right side)
-    if (game->dave->tile->x > (16 * 99)) {
-        if (game->level_secret_state == SECRET_LEVEL_NOT_VISITED &&
-            game_level_has_secret(game->level)) {
-            g_soundfx->stop(g_soundfx);
-            game->in_warp = WARP_DOWN;
-            return G_STATE_WARP_START;
-        } else {
-            game->dave->tile->x = (16 * 99);
+        if (left || right) {
+            if (game->level_secret_state == SECRET_LEVEL_NOT_VISITED && game_level_has_secret(game->level)) {
+                g_soundfx->halt(g_soundfx);
+                game->in_warp = WARP_DOWN;
+                return G_STATE_WARP_START;
+            }
+            dave->tile->x = dave->scroll * TILE_SIZE + (left ? 4 : 304);
         }
     }
 
@@ -2181,6 +2172,31 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
 }
 
 
+/*
+ * The warp drop's two walls are drawn in a tile of the level's own
+ * (DS:0x17e), on columns 8 and 10, as the original's 0x32cb does.
+ */
+static void game_paint_warp_walls(game_context_t *game, tile_t *map) {
+    static const unsigned char wall_tile[TOTAL_LEVELS] = { 0, 0, 0, 0, 5, 0, 0, 17, 18, 29 };
+    int tile = (game->level >= 1 && game->level <= TOTAL_LEVELS) ? wall_tile[game->level - 1] : 0;
+
+    if (tile == 0) {
+        return;
+    }
+    for (int row = 0; row < 10; row++) {
+        map[8 * TILEMAP_HEIGHT + row + 1].sprites[0] = tile;
+        map[10 * TILEMAP_HEIGHT + row + 1].sprites[0] = tile;
+    }
+}
+
+/*
+ * The corridor between levels (0x39a3) walks Dave from x 16 to WARP_WALK_END,
+ * 2 pixels every third step; the warp drop's pauses and fall are 0x32cb's.
+ */
+#define WARP_WALK_END 304
+#define WARP_DROP_PAUSE 30
+#define WARP_DROP_END 180
+
 static int game_warp(game_context_t *game, tile_t *map, keys_state_t *keys) {
     if (keys->quit) {
         return G_STATE_QUIT_NOW;
@@ -2192,7 +2208,16 @@ static int game_warp(game_context_t *game, tile_t *map, keys_state_t *keys) {
     }
 
     game->dave->mute = 1;
-    if (game->dave->tile->y > 200) {
+    game->warp_timer++;
+    /*
+     * The original's warp drop (0x32cb): Dave stands at the top for
+     * WARP_DROP_PAUSE steps, falls to y 180 and stands there as long again.
+     */
+    if (game->in_warp != WARP_RIGHT && game->dave->tile->y >= WARP_DROP_END &&
+            game->warp_timer >= WARP_DROP_PAUSE) {
+        game->warp_timer = -WARP_DROP_PAUSE;
+    }
+    if (game->in_warp != WARP_RIGHT && game->warp_timer == 0) {
         game->level_secret_state = SECRET_LEVEL_ENTER;
         game->dave->mute = 0;
         return G_STATE_NONE;
@@ -2206,15 +2231,19 @@ static int game_warp(game_context_t *game, tile_t *map, keys_state_t *keys) {
      * which is a long wait once the corridor fits on screen in full. The
      * corridor's own right edge still ends the walk when that comes first.
      */
-    if (game->dave->tile->x > (DISPLAY_BASE_WIDTH - 20) ||
-            game->dave->tile->x > ((int)game->level_columns * TILE_SIZE) - 20) {
+    if (game->in_warp == WARP_RIGHT && (game->dave->tile->x >= WARP_WALK_END ||
+            game->dave->tile->x > ((int)game->level_columns * TILE_SIZE) - 20)) {
         if (game->level_secret_state == SECRET_LEVEL_ENTER) {
-            /* A warp zone's door hands Dave back to a fixed level. */
-            game->level = game_warp_exit_level((int)game->level);
+            /*
+             * The original (0x3b95) sends Dave from a warp zone's door back
+             * to the start of the level he went into it from, where it does
+             * not open again.
+             */
+            game->level_secret_state = SECRET_LEVEL_VISITED;
         } else {
             game->level++;
+            game->level_secret_state = SECRET_LEVEL_NOT_VISITED;
         }
-        game->level_secret_state = SECRET_LEVEL_NOT_VISITED;
         /* The last level's door rolls the ending instead of loading level 11. */
         if (game->level > TOTAL_LEVELS) {
             game->dave->mute = 0;
@@ -2225,9 +2254,34 @@ static int game_warp(game_context_t *game, tile_t *map, keys_state_t *keys) {
     }
 
     if (game->in_warp == WARP_RIGHT) {
+        static const int walk_right[4] = {
+            SPRITE_IDX_DAVE_RIGHT_HANDSFREE, SPRITE_IDX_DAVE_RIGHT_STAND, SPRITE_IDX_DAVE_RIGHT_SERIOUS,
+            SPRITE_IDX_DAVE_RIGHT_STAND
+        };
+        int x = game->dave->tile->x;
+
         game->dave->tick(game->dave, map, 0, 1, 0, 0, 0, 0);
+        /*
+         * The original's corridor (0x3b0f) walks him on its own: the frame
+         * moves on from an x that leaves 2 over 3, and a step clicks from one
+         * that leaves 4 over 5.
+         */
+        if (game->dave->tile->x != x) {
+            if (x % 3 == 2) {
+                game->corridor_frame = (game->corridor_frame + 1) & 3;
+            }
+            if (x % 5 == 4) {
+                g_soundfx->play(g_soundfx, TUNE_WALKING);
+            }
+        }
+        game->dave->sprite = walk_right[game->corridor_frame];
     } else {
-        game->dave->tick(game->dave, map, 0, 0, 0, 0, 0, 0);
+        if (game->warp_timer == WARP_DROP_PAUSE) {
+            g_soundfx->play(g_soundfx, TUNE_FALLING);
+        }
+        if (game->warp_timer > WARP_DROP_PAUSE && game->dave->tile->y < WARP_DROP_END) {
+            game->dave->tick(game->dave, map, 0, 0, 0, 0, 0, 0);
+        }
     }
     game_do_map(map);
 
@@ -2958,7 +3012,10 @@ static int game_state_step(game_context_t *game, tile_t *map, keys_state_t *key_
         if (game->in_warp != WARP_RIGHT) {
             /* Down a warp he drops from the top of the screen. */
             dave_spawn(game->dave, game->dave->tile->x, game->dave->tile->y, 1, 0);
+            game_paint_warp_walls(game, map);
         }
+        game->warp_timer = 0;
+        game->corridor_frame = 0;
         /* The corridor is the original 320 pixel wide screen, whatever the window. */
         game->view_columns = DISPLAY_BASE_WIDTH / TILE_SIZE;
         next_state = G_STATE_WARP;

@@ -63,8 +63,8 @@ except the icons.
   back the same through it.
 - The demos against the original: a development build's `-verify-demo <n>`
   plays demo n windowed, with no title, no clock and a frame shown every 256
-  steps, and checks every step (level, Dave's x, y and flags, the score, the
-  lives, the monsters in play and the shots in flight) against
+  steps, and checks every step (level, Dave's x, y, flags and sprite, the
+  score, the lives, the monsters in play and the shots in flight) against
   `tests/demos/demo<n>.trace`, what `UNPACKED_DAVE.EXE` does in the same demo;
   it prints the first step that differs, both ways, and exits 1. Demos 1 to 5
   are the original's own; 11 to 20 are random ones, one a level from 1 to 10
@@ -96,7 +96,7 @@ except the icons.
   there.
 - The third argument of `invfreq_decode_soundfx()` is samples *per symbol*, not a
   buffer size; every tune has its own value in `soundfx.c` (the jumping sound is
-  345). A too large value writes far past the buffer and the process dies with
+  346). A too large value writes far past the buffer and the process dies with
   SIGBUS, which is what `test_invfreq` used to do.
 - `./tests/test_config` checks the settings file parser: a full file, the lines
   it has to tolerate (comments, blank lines, CRLF, an unknown key, a key with
@@ -278,7 +278,15 @@ for the drawing. Do not "fix" its quirks, they are what makes a demo replay:
   monsters, the shots and `tile_at()` go by this one, so the game plays the
   same on any window. Levels 4, 7 and 9 and every warp zone start him falling
   (`g_level_start_falls[]`, `DS:0x118`), a warp zone on the column in
-  `g_warp_start_scroll[]` (`DS:0x192`).
+  `g_warp_start_scroll[]` (`DS:0x192`). On a 320 pixel picture (a 16:10
+  screen, the Steam Deck's) the ORIGINAL camera slides on the same step and
+  at the same thresholds as this screen, a column a step.
+- `dave->sprite` is the original's own sprite variable (`DS:0x573e`, a VGA
+  tile number), set in the branches where it sets it and kept otherwise, so a
+  fall keeps the pose of the jump or the step it came from, a landing faces
+  the way he last went, and walking, climbing and the jetpack step through
+  their four frames (`DS:0x466`, `0x436`, `0x406`, `0x3a6`, `0x3d6`) on the
+  original's counters. The traces carry it, so a demo checks it every step.
 - The pad's climb-only up (`climb_up` without `jump`) sets `dir_no_jump`:
   that latch climbs and flies but never starts a jump.
 
@@ -311,8 +319,10 @@ wait for ever.
 ## Monsters and shots
 
 The monsters are the original's monster routine (`0x2b87`): a monster moves
-one entry of its level's path every `MONSTER_MOVE_STEPS` (5) steps, its sprite
-changes every second move, and it starts where the original's monster table
+one entry of its level's path every `MONSTER_MOVE_STEPS` (5) steps, its four
+frames step on every second move (`monster->frame`, drawn a move late, as the
+original draws the frame before it moves it on, and starting at random from 0
+to 2 while the first drawing is frame 0, 0x4e73), and it starts where the original's monster table
 puts it (`0x25b66`, `DS:0x5742` at run time: enabled, x, y, path offset,
 calmness, four of each). The `.ddt` files do not carry that, so
 `game_assign_monster_calmness()` hands each monster the entry nearest its x,
@@ -334,6 +344,27 @@ monsters, the shots, then `game_do_collisions()` (`0x35ed`): a monster within
 blows both up; the bullet hits a monster within 5 of its left, `width` to its
 right, 2 above and `height` below, for 100 points times the level; a plasma
 hits Dave within 15 of his left, 12 of his right, 2 above and 15 below.
+
+An explosion (`0x16f6`) shows tiles 129 to 132 in turn, a frame every 13
+steps, for 110 steps, and on each new frame sinks 2 pixels unless a brick is
+under it or it is down at y 152 (`tile_explosion_sink()`). Dave's sinks on
+its own (`dave->explosion_y`): he stays where he died, as the traces show.
+
+## Sounds
+
+The tunes are the original's own sound table (image `0x1c2e0`, 16 bytes a
+sound: the offset of its words, its priority and its rate), checked word for
+word; `tune_sources[]` in `soundfx.c` names the original's number of each.
+A word lasts `65536 / rate` PIT ticks, which is the samples per symbol there
+(242 at rate 10). The original's rule is kept: a tune only cuts short one of a
+lower or equal priority (falling 11, explosion and the jetpack 20, the trophy
+15, the treasures, the door and the item sound 10, the rest 0), and the
+priority drops to 0 when a tune ends. `halt` is the original's `0x749b`, which
+ends any tune: on landing, before a death in the air, before an item's sound
+and into a warp; `stop` and `resume` only pause it for the pause menu. Dave
+bumps into a wall on the ground (sound 1), an extra life plays the item
+sound, the warp drop plays the falling sound after its first pause, and the
+corridor clicks a step every fifth move, as the original.
 
 ## CRT filters
 
@@ -419,11 +450,18 @@ is decoded from `UNPACKED_DAVE.EXE`; the format is on the ModdingWiki
   a warp/bonus on the right. level1+level10 warp (chunk1), level2+level5 warp
   (chunk2), level6+level8 warp (chunk6), level7+level9 warp (chunk7). Those
   warps are the `levelN_secret.ddt` files, loaded when Dave walks off the level
-  edge (`game_level_has_secret()`); the rest of a chunk is plain level. A secret
-  file is the same full 100-column chunk with `D` on the warp start column, so
-  the two definitions of a chunk are duplicates on purpose. A warp's own door
-  hands Dave back to a fixed level with no intermission banner (`game_warp_exit_level()`:
-  5->8, 8->9, 9->10, 10->3).
+  (`game_level_has_secret()`), as the original's 0x32cb has it: off the left
+  along the hidden top row (y under 16, screen 0, x under 2), or off the right
+  of the last screen (screen 80, x past 306), which only level 9 leaves open;
+  anywhere else, and once the warp zone was visited, he is held at the edge.
+  The rest of a chunk is plain level. A secret file is the same full
+  100-column chunk with `D` on the warp start column, so the two definitions
+  of a chunk are duplicates on purpose. A warp zone's door goes through the
+  corridor with no intermission banner and back to the start of the level the
+  warp was entered from (0x3b95), where it does not open again
+  (`SECRET_LEVEL_VISITED`); that level's own door goes on as usual. The warp
+  drop stands Dave at the top 30 steps, drops him a pixel a step to y 180 and
+  waits 30 more, between two walls of the level's tile from `DS:0x17e`.
 - A `.ddt` is the chunk transposed: one line per column, a comma separated tag
   per row, `;` at the end. A line carries 11 tags and the first is the row that
   hides behind the top HUD bar, so tag `T` in line `L` is column `L`, row `T-1`.
@@ -652,8 +690,8 @@ The font is in every folder, from the original's font for that mode (see
   screen, so the warp state lays the view out against that width: it sets
   `view_columns` (which `game_view_x()` uses instead of the level's own
   `level_columns`) to 20 and paints the framebuffer outside the centred 320 pixel
-  picture black. The walk itself ends at `DISPLAY_BASE_WIDTH - 20` in level
-  coordinates, not at the viewport edge. Both used to follow the viewport, which
+  picture black. The walk itself ends at x 304 (`WARP_WALK_END`, the
+  original's) in level coordinates, not at the viewport edge. Both used to follow the viewport, which
   made the corridor show its undrawn length and the intermission last as long as
   the corridor on a wide window.
 - `get_keys()` never clears `keys_state.quit` once it is set. `enter` is

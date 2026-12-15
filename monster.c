@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL.h>
+
 #include "tile.h"
 #include "monster.h"
 
@@ -90,18 +92,12 @@ monster_t* monster_create_green_disk(int x, int y) {
     memcpy(monster->route, green_disk_path, sizeof(green_disk_path));
     monster->route_sz = (sizeof(green_disk_path)/sizeof(int));
 
+    /* Its four frames in turn, as the original draws them (base + frame, 0x2cbd). */
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_GREEN_DISK1;
-    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_GREEN_DISK1;
-
-    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_GREEN_DISK2;
-    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_GREEN_DISK2;
-
-    monster->tile->sprites[4] = SPRITE_IDX_MONSTER_GREEN_DISK3;
-    monster->tile->sprites[5] = SPRITE_IDX_MONSTER_GREEN_DISK3;
-
-    monster->tile->sprites[6] = SPRITE_IDX_MONSTER_GREEN_DISK4;
-    monster->tile->sprites[7] = SPRITE_IDX_MONSTER_GREEN_DISK4;
-    monster->tile->sprites[8] = 0;
+    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_GREEN_DISK2;
+    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_GREEN_DISK3;
+    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_GREEN_DISK4;
+    monster->tile->sprites[4] = 0;
 
     return monster;
 }
@@ -112,18 +108,12 @@ monster_t* monster_create_silver_disk(int x, int y) {
     memcpy(monster->route, silver_disk_path, sizeof(silver_disk_path));
     monster->route_sz = (sizeof(silver_disk_path)/sizeof(int));
 
+    /* Its four frames in turn, as the original draws them (base + frame, 0x2cbd). */
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_SILVER_DISK1;
-    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SILVER_DISK1;
-
-    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_SILVER_DISK2;
-    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_SILVER_DISK2;
-
-    monster->tile->sprites[4] = SPRITE_IDX_MONSTER_SILVER_DISK3;
-    monster->tile->sprites[5] = SPRITE_IDX_MONSTER_SILVER_DISK3;
-
-    monster->tile->sprites[6] = SPRITE_IDX_MONSTER_SILVER_DISK4;
-    monster->tile->sprites[7] = SPRITE_IDX_MONSTER_SILVER_DISK4;
-    monster->tile->sprites[8] = 0;
+    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SILVER_DISK2;
+    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_SILVER_DISK3;
+    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_SILVER_DISK4;
+    monster->tile->sprites[4] = 0;
 
     return monster;
 }
@@ -136,18 +126,12 @@ monster_t* monster_create_guard(int x, int y) {
     memcpy(monster->route, guard_path, sizeof(guard_path));
     monster->route_sz = (sizeof(guard_path)/sizeof(int));
 
+    /* Its four frames in turn, as the original draws them (base + frame, 0x2cbd). */
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_GUARD1;
-    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_GUARD1;
-
-    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_GUARD2;
-    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_GUARD2;
-
-    monster->tile->sprites[4] = SPRITE_IDX_MONSTER_GUARD3;
-    monster->tile->sprites[5] = SPRITE_IDX_MONSTER_GUARD3;
-
-    monster->tile->sprites[6] = SPRITE_IDX_MONSTER_GUARD4;
-    monster->tile->sprites[7] = SPRITE_IDX_MONSTER_GUARD4;
-    monster->tile->sprites[8] = 0;
+    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_GUARD2;
+    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_GUARD3;
+    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_GUARD4;
+    monster->tile->sprites[4] = 0;
 
     return monster;
 }
@@ -158,18 +142,12 @@ monster_t* monster_create_ufo(int x, int y) {
     memcpy(monster->route, ufo_path, sizeof(ufo_path));
     monster->route_sz = (sizeof(ufo_path)/sizeof(int));
 
+    /* Its four frames in turn, as the original draws them (base + frame, 0x2cbd). */
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_UFO1;
-    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_UFO1;
-
-    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_UFO2;
-    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_UFO2;
-
-    monster->tile->sprites[4] = SPRITE_IDX_MONSTER_UFO3;
-    monster->tile->sprites[5] = SPRITE_IDX_MONSTER_UFO3;
-
-    monster->tile->sprites[6] = SPRITE_IDX_MONSTER_UFO4;
-    monster->tile->sprites[7] = SPRITE_IDX_MONSTER_UFO4;
-    monster->tile->sprites[8] = 0;
+    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_UFO2;
+    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_UFO3;
+    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_UFO4;
+    monster->tile->sprites[4] = 0;
 
     return monster;
 }
@@ -184,18 +162,12 @@ monster_t* monster_create_bones(int x, int y) {
     memcpy(monster->route, bones_path, sizeof(bones_path));
     monster->route_sz = (sizeof(bones_path)/sizeof(int));
 
+    /* Its four frames in turn, as the original draws them (base + frame, 0x2cbd). */
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_BONES1;
-    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_BONES1;
-
-    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_BONES2;
-    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_BONES2;
-
-    monster->tile->sprites[4] = SPRITE_IDX_MONSTER_BONES3;
-    monster->tile->sprites[5] = SPRITE_IDX_MONSTER_BONES3;
-
-    monster->tile->sprites[6] = SPRITE_IDX_MONSTER_BONES4;
-    monster->tile->sprites[7] = SPRITE_IDX_MONSTER_BONES4;
-    monster->tile->sprites[8] = 0;
+    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_BONES2;
+    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_BONES3;
+    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_BONES4;
+    monster->tile->sprites[4] = 0;
 
     return monster;
 }
@@ -206,13 +178,12 @@ monster_t* monster_create_swirl(int x, int y) {
     memcpy(monster->route, swirl_path, sizeof(swirl_path));
     monster->route_sz = (sizeof(swirl_path)/sizeof(int));
 
+    /* Its four frames in turn, as the original draws them (base + frame, 0x2cbd). */
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_SWIRL1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SWIRL2;
     monster->tile->sprites[2] = SPRITE_IDX_MONSTER_SWIRL3;
     monster->tile->sprites[3] = SPRITE_IDX_MONSTER_SWIRL4;
-    monster->tile->sprites[4] = SPRITE_IDX_MONSTER_SWIRL3;
-    monster->tile->sprites[5] = SPRITE_IDX_MONSTER_SWIRL2;
-    monster->tile->sprites[6] = 0;
+    monster->tile->sprites[4] = 0;
 
     return monster;
 }
@@ -223,15 +194,12 @@ monster_t* monster_create_sun(int x, int y) {
     memcpy(monster->route, sun_path, sizeof(sun_path));
     monster->route_sz = (sizeof(sun_path)/sizeof(int));
 
+    /* Its four frames in turn, as the original draws them (base + frame, 0x2cbd). */
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_SUN1;
-    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SUN1;
-    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_SUN2;
-    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_SUN2;
-    monster->tile->sprites[4] = SPRITE_IDX_MONSTER_SUN3;
-    monster->tile->sprites[5] = SPRITE_IDX_MONSTER_SUN3;
-    monster->tile->sprites[6] = SPRITE_IDX_MONSTER_SUN4;
-    monster->tile->sprites[7] = SPRITE_IDX_MONSTER_SUN4;
-    monster->tile->sprites[8] = 0;
+    monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SUN2;
+    monster->tile->sprites[2] = SPRITE_IDX_MONSTER_SUN3;
+    monster->tile->sprites[3] = SPRITE_IDX_MONSTER_SUN4;
+    monster->tile->sprites[4] = 0;
 
     return monster;
 }
@@ -242,13 +210,12 @@ monster_t* monster_create_spider(int x, int y) {
     memcpy(monster->route, spidy_path, sizeof(spidy_path));
     monster->route_sz = (sizeof(spidy_path)/sizeof(int));
 
+    /* Its four frames in turn, as the original draws them (base + frame, 0x2cbd). */
     monster->tile->sprites[0] = SPRITE_IDX_MONSTER_SPIDER1;
     monster->tile->sprites[1] = SPRITE_IDX_MONSTER_SPIDER2;
     monster->tile->sprites[2] = SPRITE_IDX_MONSTER_SPIDER3;
     monster->tile->sprites[3] = SPRITE_IDX_MONSTER_SPIDER4;
-    monster->tile->sprites[4] = SPRITE_IDX_MONSTER_SPIDER3;
-    monster->tile->sprites[5] = SPRITE_IDX_MONSTER_SPIDER2;
-    monster->tile->sprites[6] = 0;
+    monster->tile->sprites[4] = 0;
 
     return monster;
 }
@@ -265,7 +232,7 @@ static void monster_state_dead_enter(monster_t *monster) {
 static void monster_state_burning_routine(monster_t *monster) {
     /* The original's explosion (0x16f6) lasts 110 steps. */
     monster->ticks_in_state++;
-    if (monster->ticks_in_state >= 110) {
+    if (monster->ticks_in_state >= EXPLOSION_STEPS) {
         monster_state_dead_enter(monster);
     }
 }
@@ -311,11 +278,12 @@ static void monster_state_active_routine(monster_t *monster, const monster_world
     monster->tile->x += monster->route[monster->route_idx];
     monster->tile->y += monster->route[monster->route_idx + 1];
     monster->route_idx += 2;
+    monster->tile->sprite_idx = monster->frame;
     if (--monster->anim_count == 0) {
         monster->anim_count = 2;
-        monster->tile->sprite_idx++;
-        if (monster->tile->sprites[monster->tile->sprite_idx] == 0) {
-            monster->tile->sprite_idx = 0;
+        monster->frame = (monster->frame + 1) & 3;
+        if (monster->tile->sprites[monster->frame] == 0) {
+            monster->frame = 0;
         }
     }
 
@@ -369,6 +337,11 @@ void monster_set_original(monster_t *monster, int x, int y, int path, int calmne
     monster->route_idx = (path >= 0 && path < monster->route_sz) ? path : 0;
     monster->move_timer = MONSTER_MOVE_STEPS;
     monster->anim_count = 2;
+    monster->tile->sprite_idx = 0;
+    monster->frame = SDL_rand(3);
+    if (monster->tile->sprites[monster->frame] == 0) {
+        monster->frame = 0;
+    }
     monster->width = width;
     monster->height = height;
     monster_set_calmness(monster, calmness);
@@ -379,6 +352,10 @@ static void monster_tick(monster_t *monster, const monster_world_t *world) {
         monster_state_active_routine(monster, world);
     } else if (monster->state == MONSTER_STATE_BURNING) {
         monster_state_burning_routine(monster);
+        if (world->map != NULL) {
+            tile_explosion_sink(world->map, monster->tile->x, &monster->tile->y, monster->ticks_in_state,
+                world->view_x / TILE_SIZE);
+        }
     } else if (monster->state == MONSTER_STATE_DEAD) {
         monster_state_dead_routine(monster);
     }
@@ -391,12 +368,13 @@ static int monster_get_sprite(tile_t *tile) {
     if (monster->state == MONSTER_STATE_ACTIVE) {
         sprite = tile->sprites[tile->sprite_idx];
     } else if (monster->state == MONSTER_STATE_BURNING) {
-        /* A frame every 13 steps, as the original's explosion. */
+        /* A frame every 13 steps, in the original's order (DS:0x35e). */
         static const int explosion[4] = {
-            SPRITE_IDX_EXPLOSION3, SPRITE_IDX_EXPLOSION4, SPRITE_IDX_EXPLOSION1, SPRITE_IDX_EXPLOSION2
+            SPRITE_IDX_EXPLOSION1, SPRITE_IDX_EXPLOSION2, SPRITE_IDX_EXPLOSION3, SPRITE_IDX_EXPLOSION4
         };
 
-        sprite = (monster->ticks_in_state >= 110) ? 0 : explosion[(monster->ticks_in_state / 13) % 4];
+        sprite = (monster->ticks_in_state >= EXPLOSION_STEPS) ? 0 :
+            explosion[(monster->ticks_in_state / EXPLOSION_FRAME_STEPS) % 4];
     } else if (monster->state == MONSTER_STATE_DEAD) {
         sprite = 0;
     }

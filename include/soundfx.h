@@ -18,7 +18,8 @@
 #define TUNE_FALLING        10
 #define TUNE_TOJETPACK      11
 #define TUNE_CLIMBING      12
-#define TUNE_COUNT         13
+#define TUNE_BUMP          13
+#define TUNE_COUNT         14
 
 typedef struct soundfx_tune_struct {
     uint8_t *raw;
@@ -29,9 +30,14 @@ typedef struct soundfx_struct {
     soundfx_tune_t tunes[TUNE_COUNT];
     int tune_idx;
     int tune_offset;
+    /* The priority of the tune playing; 0 once it ends (see soundfx_play()). */
+    int priority;
 
     void (*play)(struct soundfx_struct *sfx, int tune);
+    /* Pauses the sound until resume, for the pause menu. */
     void (*stop)(struct soundfx_struct *sfx);
+    /* Ends the tune playing, whatever its priority. */
+    void (*halt)(struct soundfx_struct *sfx);
     void (*resume)(struct soundfx_struct *sfx);
 } soundfx_t;
 

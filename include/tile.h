@@ -273,4 +273,13 @@ tile_t *tile_at(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int y, int sc
 /* Whether that cell is a brick (the original's type 1), what stops a shot. */
 int tile_is_solid_at(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int y, int scroll);
 
+/*
+ * The original's explosions (0x16f6) last 110 steps, show a frame every 13
+ * and, on each new frame, sink 2 pixels unless there is a brick under them or
+ * they are down at y 152. ticks is the explosion's step, from 0.
+ */
+#define EXPLOSION_STEPS 110
+#define EXPLOSION_FRAME_STEPS 13
+void tile_explosion_sink(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int *y, int ticks, int scroll);
+
 #endif

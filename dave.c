@@ -87,9 +87,10 @@ static void dave_play(dave_t *dave, int tune) {
     }
 }
 
+/* Ends the tune playing, whatever its priority (the original's 0x749b). */
 static void dave_stop_sound(dave_t *dave) {
     if (dave->mute == 0) {
-        dave->sfx->stop(dave->sfx);
+        dave->sfx->halt(dave->sfx);
     }
 }
 
@@ -124,18 +125,61 @@ static void dave_check_scroll(dave_t *dave) {
     }
 }
 
-/* Something deadly was touched: the original marks Dave dying and goes on with the act. */
+/*
+ * Something deadly was touched: the original marks Dave dying and goes on with
+ * the act. Its sound has the lowest priority, so only a death in the air, which
+ * ends the falling sound first, is sure to be heard.
+ */
 static void dave_die(dave_t *dave) {
-    dave_stop_sound(dave);
     dave_play(dave, TUNE_OUCH);
     dave->flags = (dave->flags & 0xe0) | DAVE_FL_DYING;
 }
 
-/* The walking and climbing animation advances every second step (0x2a1f). */
-static void dave_animate(dave_t *dave, int period) {
+/* The original's frames, by animation frame, in its VGA tile numbers (DS:0x436 to 0x406). */
+static const int dave_walk_left[4] = {
+    SPRITE_IDX_DAVE_LEFT_HANDSFREE, SPRITE_IDX_DAVE_LEFT_STAND, SPRITE_IDX_DAVE_LEFT_SERIOUS,
+    SPRITE_IDX_DAVE_LEFT_STAND
+};
+static const int dave_walk_right[4] = {
+    SPRITE_IDX_DAVE_RIGHT_HANDSFREE, SPRITE_IDX_DAVE_RIGHT_STAND, SPRITE_IDX_DAVE_RIGHT_SERIOUS,
+    SPRITE_IDX_DAVE_RIGHT_STAND
+};
+static const int dave_climb[4] = {
+    SPRITE_IDX_DAVE_CLIMB_HANDS_UP, SPRITE_IDX_DAVE_CLIMB_HAND_RIGHT, SPRITE_IDX_DAVE_CLIMB_HAND_LEFT,
+    SPRITE_IDX_DAVE_CLIMB_HAND_RIGHT
+};
+static const int dave_jet_right[4] = {
+    SPRITE_IDX_DAVE_JETPACK_RIGHT1, SPRITE_IDX_DAVE_JETPACK_RIGHT2, SPRITE_IDX_DAVE_JETPACK_RIGHT3,
+    SPRITE_IDX_DAVE_JETPACK_RIGHT2
+};
+static const int dave_jet_left[4] = {
+    SPRITE_IDX_DAVE_JETPACK_LEFT1, SPRITE_IDX_DAVE_JETPACK_LEFT2, SPRITE_IDX_DAVE_JETPACK_LEFT3,
+    SPRITE_IDX_DAVE_JETPACK_LEFT2
+};
+
+/* The jetpack's frame for the way he faces in it. */
+static int dave_jet_sprite(const dave_t *dave) {
+    return dave->jet_face ? dave_jet_right[dave->anim_frame] : dave_jet_left[dave->anim_frame];
+}
+
+/*
+ * The animation advances every period acts (0x2a1f, which also sets the
+ * climbing frame, and its copies for walking and the jetpack). Returns 1 when
+ * it did.
+ */
+static int dave_animate(dave_t *dave, int period) {
     if (--dave->anim_count == 0) {
         dave->anim_count = period;
         dave->anim_frame = (dave->anim_frame + 1) & 3;
+        return 1;
+    }
+    return 0;
+}
+
+/* Climbing animates through 0x2a1f, which sets the climbing frame when it moves on. */
+static void dave_animate_climb(dave_t *dave) {
+    if (dave_animate(dave, 2)) {
+        dave->sprite = dave_climb[dave->anim_frame];
     }
 }
 
@@ -158,6 +202,7 @@ static void dave_act_ground(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEI
         if (dave_climbable(dave, map, 6, -2)) {
             dave->flags = (dave->flags & ~DAVE_FL_GROUND) | DAVE_FL_CLIMB;
             dave_consume(dave);
+            dave->sprite = SPRITE_IDX_DAVE_FRONT;
             return;
         }
         if (dave->dir_no_jump) {
@@ -172,6 +217,7 @@ static void dave_act_ground(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEI
         if (dave->dir != 0) {
             dave->face = (dave->dir == 7) ? 0 : 1;
         }
+        dave->sprite = dave->face ? SPRITE_IDX_DAVE_JUMP_RIGHT : SPRITE_IDX_DAVE_JUMP_LEFT;
         dave_consume(dave);
         return;
 
@@ -183,6 +229,7 @@ static void dave_act_ground(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEI
         dave->face = 0;
         if (dave_type(dave, map, -2, 0) == DAVE_TYPE_SOLID) {
             dave_consume(dave);
+            dave_play(dave, TUNE_BUMP);
             return;
         }
         if (dave_type(dave, map, 0, 0) == DAVE_TYPE_DEADLY) {
@@ -203,6 +250,7 @@ static void dave_act_ground(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEI
             return;
         }
         dave_animate(dave, 2);
+        dave->sprite = dave_walk_left[dave->anim_frame];
         dave->tile->x -= 2;
         dave_check_scroll(dave);
         dave->walked = 1;
@@ -221,6 +269,7 @@ static void dave_act_ground(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEI
         dave->face = 1;
         if (dave_type(dave, map, 15, 0) == DAVE_TYPE_SOLID) {
             dave_consume(dave);
+            dave_play(dave, TUNE_BUMP);
             return;
         }
         if (dave_type(dave, map, 13, 0) == DAVE_TYPE_DEADLY) {
@@ -241,6 +290,7 @@ static void dave_act_ground(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEI
             return;
         }
         dave_animate(dave, 2);
+        dave->sprite = dave_walk_right[dave->anim_frame];
         dave->tile->x += 2;
         dave_check_scroll(dave);
         dave->walked = 1;
@@ -272,6 +322,7 @@ static void dave_act_fall(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGH
         if (dave_type(dave, map, 13, 6) != DAVE_TYPE_SOLID &&
                 dave_type(dave, map, 15, 15) != DAVE_TYPE_SOLID) {
             dave->tile->x += 1;
+            dave->sprite = dave_walk_right[0];
             dave_check_scroll(dave);
         } else {
             dave_consume(dave);
@@ -284,6 +335,7 @@ static void dave_act_fall(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGH
         if (dave_type(dave, map, -2, 6) != DAVE_TYPE_SOLID &&
                 dave_type(dave, map, -4, 15) != DAVE_TYPE_SOLID) {
             dave->tile->x -= 1;
+            dave->sprite = dave_walk_left[0];
             dave_check_scroll(dave);
         } else {
             dave_consume(dave);
@@ -298,11 +350,19 @@ static void dave_act_fall(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGH
     if (below == DAVE_TYPE_EMPTY) {
         dave->tile->y = (dave->tile->y + 1) & 0xff;
     } else if (below == DAVE_TYPE_SOLID) {
+        /* He lands facing the way he last went, or the player after up or down. */
+        dave->sprite = dave_walk_left[1];
+        if (dave->last_dir == 0 || dave->last_dir == 4 || dave->last_dir == DAVE_DIR_NONE) {
+            dave->sprite = SPRITE_IDX_DAVE_FRONT;
+        } else if (dave->last_dir >= 1 && dave->last_dir <= 3) {
+            dave->sprite = dave_walk_right[1];
+        }
         dave->flags = (dave->flags & ~DAVE_FL_FALL) | DAVE_FL_GROUND;
         dave->tile->y = (dave->tile->y + 1) & 0xf0;
         dave_stop_sound(dave);
     } else if (below == DAVE_TYPE_DEADLY) {
         dave->dir = DAVE_DIR_NONE;
+        dave_stop_sound(dave);
         dave_die(dave);
     }
 }
@@ -319,8 +379,10 @@ static void dave_act_jump(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGH
             dave->flags = (dave->flags & ~DAVE_FL_JUMP) | DAVE_FL_CLIMB;
         } else if ((dave_type(dave, map, -4, 2) | dave_type(dave, map, 0, 15)) != DAVE_TYPE_SOLID) {
             if ((dave_type(dave, map, -2, 2) | dave_type(dave, map, 2, 13)) == DAVE_TYPE_DEADLY) {
+                dave_stop_sound(dave);
                 dave_die(dave);
             }
+            dave->sprite = SPRITE_IDX_DAVE_JUMP_LEFT;
             dave->tile->x -= 2;
             dave_check_scroll(dave);
         }
@@ -331,8 +393,10 @@ static void dave_act_jump(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGH
             dave->flags = (dave->flags & ~DAVE_FL_JUMP) | DAVE_FL_CLIMB;
         } else if ((dave_type(dave, map, 15, 2) | dave_type(dave, map, 13, 15)) != DAVE_TYPE_SOLID) {
             if ((dave_type(dave, map, 13, 2) | dave_type(dave, map, 13, 13)) == DAVE_TYPE_DEADLY) {
+                dave_stop_sound(dave);
                 dave_die(dave);
             }
+            dave->sprite = SPRITE_IDX_DAVE_JUMP_RIGHT;
             dave->tile->x += 2;
             dave_check_scroll(dave);
         }
@@ -346,10 +410,13 @@ static void dave_act_jump(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGH
     if (dy > 0) {
         hit = dave_type(dave, map, 4, dy + 15) | dave_type(dave, map, 11, dy + 15);
         if (hit == DAVE_TYPE_DEADLY) {
+            dave_stop_sound(dave);
             dave_die(dave);
         }
         if (hit == DAVE_TYPE_SOLID) {
             dave_stop_sound(dave);
+            /* A jump lands facing left unless he last went right. */
+            dave->sprite = (dave->last_dir >= 1 && dave->last_dir <= 3) ? dave_walk_right[1] : dave_walk_left[1];
             dave->flags = (dave->flags & ~DAVE_FL_JUMP) | DAVE_FL_GROUND;
             dave->tile->y = (dave->tile->y + dy) & 0xf0;
             dy = 0;
@@ -359,6 +426,7 @@ static void dave_act_jump(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGH
     if (dy < 0) {
         hit = dave_type(dave, map, 4, dy + 1) | dave_type(dave, map, 9, dy + 1);
         if (hit == DAVE_TYPE_DEADLY) {
+            dave_stop_sound(dave);
             dave_die(dave);
         }
         if (hit == DAVE_TYPE_SOLID) {
@@ -396,7 +464,7 @@ static void dave_act_climb(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIG
             dave_consume(dave);
             dave->tile->y -= 2;
             dave_play(dave, TUNE_CLIMBING);
-            dave_animate(dave, 2);
+            dave_animate_climb(dave);
         } else if (dave->dir_no_jump) {
             dave_consume(dave);
         } else {
@@ -411,7 +479,7 @@ static void dave_act_climb(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIG
             dave_consume(dave);
             dave->tile->y += 2;
             dave_play(dave, TUNE_CLIMBING);
-            dave_animate(dave, 2);
+            dave_animate_climb(dave);
         } else {
             dave->flags = (dave->flags & ~DAVE_FL_CLIMB) | DAVE_FL_FALL;
         }
@@ -422,7 +490,7 @@ static void dave_act_climb(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIG
             dave->tile->x -= 2;
             dave_check_scroll(dave);
             dave_play(dave, TUNE_CLIMBING);
-            dave_animate(dave, 2);
+            dave_animate_climb(dave);
         } else {
             dave->flags = (dave->flags & ~DAVE_FL_CLIMB) | DAVE_FL_FALL;
         }
@@ -434,7 +502,7 @@ static void dave_act_climb(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIG
             dave->tile->x += 2;
             dave_check_scroll(dave);
             dave_play(dave, TUNE_CLIMBING);
-            dave_animate(dave, 2);
+            dave_animate_climb(dave);
         } else {
             dave->flags = (dave->flags & ~DAVE_FL_CLIMB) | DAVE_FL_FALL;
         }
@@ -480,6 +548,7 @@ static void dave_act_jetpack(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HE
             dave->tile->y++;
         } else {
             dave->flags = (dave->flags & ~DAVE_FL_JETPACK) | DAVE_FL_FALL;
+            dave->sprite = SPRITE_IDX_DAVE_FRONT;
         }
         break;
     case 6:
@@ -515,7 +584,9 @@ static void dave_act_jetpack(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HE
     default:
         break;
     }
-    dave_animate(dave, 4);
+    if (dave_animate(dave, 4)) {
+        dave->sprite = dave_jet_sprite(dave);
+    }
 }
 
 /*
@@ -563,10 +634,12 @@ static void dave_toggle_jetpack(dave_t *dave) {
         dave_play(dave, TUNE_TOJETPACK);
         dave->flags = (dave->flags & 0xe0) | DAVE_FL_JETPACK;
         dave->jet_face = !(dave->dir == 5 || dave->dir == 6 || dave->dir == 7);
+        dave->sprite = dave_jet_sprite(dave);
     } else {
         dave->flags = (dave->flags & ~DAVE_FL_JETPACK) | DAVE_FL_FALL;
         dave_play(dave, TUNE_FALLING);
         dave_consume(dave);
+        dave->sprite = SPRITE_IDX_DAVE_FRONT;
     }
 }
 
@@ -587,6 +660,7 @@ static void dave_burn_fuel(dave_t *dave) {
     dave->flags = (dave->flags & 0xe0) | DAVE_FL_FALL;
     dave_play(dave, TUNE_FALLING);
     dave_consume(dave);
+    dave->sprite = SPRITE_IDX_DAVE_FRONT;
 }
 
 /* What the port draws, from the original's flags. */
@@ -625,6 +699,7 @@ static void dave_sync_state(dave_t *dave) {
 
 void dave_burn(dave_t *dave, int flags) {
     dave->on_fire = 1;
+    dave->explosion_y = dave->tile->y;
     dave->flags = flags;
     dave->state = DAVE_STATE_BURNING;
     dave->ticks_in_state = 0;
@@ -652,6 +727,7 @@ static void dave_tick(dave_t *dave, tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT],
     }
     if (dave->state == DAVE_STATE_BURNING) {
         dave_state_burning_routine(dave);
+        tile_explosion_sink(map, dave->tile->x, &dave->explosion_y, dave->ticks_in_state, dave->scroll);
         return;
     }
     /*
@@ -710,6 +786,7 @@ void dave_spawn(dave_t *dave, int x, int y, int falling, int scroll) {
     dave->act_count = 3;
     dave->anim_count = 2;
     dave->anim_frame = 0;
+    dave->sprite = SPRITE_IDX_DAVE_FRONT;
     dave->face = 1;
     dave->has_turned = 0;
     dave->walked = 0;
@@ -725,82 +802,24 @@ void dave_add_jetpack(dave_t *dave) {
 }
 
 /*
- * In this function we need to return the sprite (tile index) which need to be drawn for dave,
- * this would depend on state (jumping, walking, falling etc..) and the animation cycle in each state.
- * And for some states we consider the direction in which dave is standing/walking.
+ * The sprite Dave is drawn with: the original's own (dave->sprite) while he
+ * lives, its explosion while he blows up (0x16f6: a frame every 13 steps, for
+ * 110 steps).
  */
 static int dave_get_sprite(tile_t *tile) {
-    int sprite = 0;
-    int walk_mod;
-
+    static const int explosion[4] = {
+        SPRITE_IDX_EXPLOSION1, SPRITE_IDX_EXPLOSION2, SPRITE_IDX_EXPLOSION3, SPRITE_IDX_EXPLOSION4
+    };
     dave_t *dave = (dave_t *)tile->context;
-    walk_mod = dave->step_count % 8;
 
-    if (dave->state == DAVE_STATE_FREEFALLING) {
-        if (dave->face_direction == DAVE_DIRECTION_LEFT) {
-            sprite = SPRITE_IDX_DAVE_LEFT_HANDSFREE;
-        } else if (dave->face_direction == DAVE_DIRECTION_RIGHT) {
-            sprite = SPRITE_IDX_DAVE_RIGHT_HANDSFREE;
-        } else {
-            sprite = SPRITE_IDX_DAVE_FRONT;
-        }
-    } else if (dave->state == DAVE_STATE_JUMPING) {
-        if (dave->face_direction == DAVE_DIRECTION_LEFT ||
-            dave->face_direction == DAVE_DIRECTION_FRONTL) {
-            sprite = SPRITE_IDX_DAVE_JUMP_LEFT;
-        } else {
-            sprite = SPRITE_IDX_DAVE_JUMP_RIGHT;
-        }
-    } else if (dave->state == DAVE_STATE_WALKING || dave->state == DAVE_STATE_STANDING) {
-        if (dave->face_direction == DAVE_DIRECTION_RIGHT) {
-            if (walk_mod == 0 || walk_mod == 1 || walk_mod == 4 || walk_mod == 5) {
-                sprite = SPRITE_IDX_DAVE_RIGHT_STAND;
-            } else if (walk_mod == 2 || walk_mod == 3) {
-                sprite = SPRITE_IDX_DAVE_RIGHT_HANDSFREE;
-            } else {
-                sprite = SPRITE_IDX_DAVE_RIGHT_SERIOUS;
-            }
-        } else if (dave->face_direction == DAVE_DIRECTION_LEFT) {
-            if (walk_mod == 0 || walk_mod == 1 || walk_mod == 4 || walk_mod == 5) {
-                sprite = SPRITE_IDX_DAVE_LEFT_STAND;
-            } else if (walk_mod == 2 || walk_mod == 3) {
-                sprite = SPRITE_IDX_DAVE_LEFT_HANDSFREE;
-            } else {
-                sprite = SPRITE_IDX_DAVE_LEFT_SERIOUS;
-            }
-        } else {
-            sprite = SPRITE_IDX_DAVE_FRONT;
-        }
-    } else if (dave->state == DAVE_STATE_BURNING) {
-        /* The original's explosion (0x16f6): a frame every 13 steps, for 110 steps. */
-        static const int explosion[4] = {
-            SPRITE_IDX_EXPLOSION1, SPRITE_IDX_EXPLOSION2, SPRITE_IDX_EXPLOSION3, SPRITE_IDX_EXPLOSION4
-        };
-
-        sprite = (dave->ticks_in_state >= 110) ? 0 : explosion[(dave->ticks_in_state / 13) % 4];
-    } else if (dave->state == DAVE_STATE_JETPACKING) {
-        int phase = dave->anim_frame % 3;
-
-        if (dave->face_direction == DAVE_DIRECTION_LEFT) {
-            sprite = (phase == 0) ? SPRITE_IDX_DAVE_JETPACK_LEFT1 :
-                (phase == 1) ? SPRITE_IDX_DAVE_JETPACK_LEFT2 : SPRITE_IDX_DAVE_JETPACK_LEFT3;
-        } else {
-            sprite = (phase == 0) ? SPRITE_IDX_DAVE_JETPACK_RIGHT1 :
-                (phase == 1) ? SPRITE_IDX_DAVE_JETPACK_RIGHT2 : SPRITE_IDX_DAVE_JETPACK_RIGHT3;
-        }
-    } else if (dave->state == DAVE_STATE_CLIMBING) {
-        if (walk_mod == 0 || walk_mod == 1) {
-            sprite = SPRITE_IDX_DAVE_CLIMB_HANDS_UP;
-        } else if (walk_mod == 4 || walk_mod == 5) {
-            sprite = SPRITE_IDX_DAVE_CLIMB_HAND_LEFT;
-        } else {
-            sprite = SPRITE_IDX_DAVE_CLIMB_HAND_RIGHT;
-        }
-    } else {
-        sprite = SPRITE_IDX_DAVE_FRONT;
+    if (dave->state == DAVE_STATE_BURNING) {
+        return (dave->ticks_in_state >= EXPLOSION_STEPS) ? 0 :
+            explosion[(dave->ticks_in_state / EXPLOSION_FRAME_STEPS) % 4];
     }
-
-    return sprite;
+    if (dave->state == DAVE_STATE_DEAD) {
+        return SPRITE_IDX_DAVE_FRONT;
+    }
+    return dave->sprite;
 }
 
 void dave_destroy(dave_t *dave) {

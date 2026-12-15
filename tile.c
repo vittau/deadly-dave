@@ -924,3 +924,14 @@ int tile_is_solid_at(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int y, i
 
     return tile != NULL && tile->sprites[0] != 0 && tile->mod == BRICK;
 }
+
+void tile_explosion_sink(tile_t map[TILEMAP_WIDTH * TILEMAP_HEIGHT], int x, int *y, int ticks, int scroll) {
+    if (ticks <= 0 || ticks >= EXPLOSION_STEPS || ticks % EXPLOSION_FRAME_STEPS != 0) {
+        return;
+    }
+    if (tile_is_solid_at(map, x + 4, *y + 14, scroll) || tile_is_solid_at(map, x + 14, *y + 14, scroll) ||
+            *y >= 152) {
+        return;
+    }
+    *y += 2;
+}

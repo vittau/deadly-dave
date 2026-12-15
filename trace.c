@@ -51,8 +51,8 @@ int trace_format(const trace_state_t *state, char *out, size_t size) {
     if (state == NULL || out == NULL || size == 0) {
         return -1;
     }
-    length = snprintf(out, size, "%d %d %d %02x %ld %d", state->level, state->x, state->y, state->flags,
-        state->score, state->lives);
+    length = snprintf(out, size, "%d %d %d %02x %d %ld %d", state->level, state->x, state->y, state->flags,
+        state->sprite, state->score, state->lives);
     if (length < 0 || (size_t)length >= size) {
         return -1;
     }

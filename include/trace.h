@@ -8,12 +8,13 @@
  * this port can be checked step by step against the same demo played by the
  * original (tests/demos/demo<n>.trace, written by scripts/trace-original/).
  * The line is the level, Dave's x, y and state flags (dave->flags, the
- * original's DS:0x6156), the score, the lives left besides the one being
- * played, and the monsters still in play and the shots in flight, each as
- * x,y, all in level pixels and sorted, since the two games do not number
- * their monsters and shots alike:
+ * original's DS:0x6156), his sprite (dave->sprite, DS:0x573e, a VGA tile
+ * number), the score, the lives left besides the one being played, and the
+ * monsters still in play and the shots in flight, each as x,y, all in level
+ * pixels and sorted, since the two games do not number their monsters and
+ * shots alike:
  *
- *     3 466 87 30 2450 3 m:527,83;767,83 s:502,85
+ *     3 466 87 30 67 2450 3 m:527,83;767,83 s:502,85
  */
 #define TRACE_MAX_POINTS 16
 #define TRACE_LINE_MAX 256
@@ -23,6 +24,7 @@ typedef struct trace_state_struct {
     int x;
     int y;
     int flags;
+    int sprite;
     long score;
     int lives;
     int monster_count;

@@ -42,6 +42,12 @@ typedef struct monster_struct {
     int route_idx;
     int move_timer;
     int anim_count;
+    /*
+     * The original's frame counter (DS:0x577a): a move draws the frame it
+     * holds, then it may move on, so the drawing lags it by a move. It starts
+     * at random from 0 to 2 while the first drawing is frame 0 (0x4e73).
+     */
+    int frame;
     int ticks_in_state;
     /*
      * The size the original gives the level's monsters (DS:0x146 and 0x156):

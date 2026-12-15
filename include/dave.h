@@ -57,6 +57,8 @@ typedef struct dave_struct {
     int has_gun;
     int jetpack_bars;
     int on_fire;
+    /* Where his explosion is drawn: it sinks while he stays where he died. */
+    int explosion_y;
     int on_tree;
     int ticks_in_state;
     int mute;
@@ -74,6 +76,12 @@ typedef struct dave_struct {
     int jet_face;
     int anim_count;
     int anim_frame;
+    /*
+     * The sprite he is drawn with, the original's own variable (DS:0x573e),
+     * set where it sets it and kept otherwise: so a fall keeps the jump's or
+     * the walk's pose, as the original's does.
+     */
+    int sprite;
     int fuel_countdown;
     int walked;
     int has_turned;

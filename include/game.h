@@ -33,6 +33,8 @@
 
 #define SECRET_LEVEL_NOT_VISITED 0
 #define SECRET_LEVEL_ENTER 1
+/* Back from the warp zone, on the level it was entered from: it does not open again. */
+#define SECRET_LEVEL_VISITED 2
 
 #define WARP_NONE  0
 #define WARP_RIGHT 1
@@ -138,6 +140,10 @@ typedef struct game_context_struct {
     uint64_t extra_life_score;
 
     int32_t in_warp;
+    /* Steps into the warp drop, which stands still before and after the fall. */
+    int warp_timer;
+    /* Dave's walking frame in the corridor between levels (see game_warp()). */
+    int corridor_frame;
 
     /* Escape is read as one edge per physical press everywhere it's checked
      * (see consume_escape_edge in game.c), so opening and closing the pause
