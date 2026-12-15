@@ -716,6 +716,17 @@ static int consume_escape_edge(game_context_t *game, keys_state_t *keys) {
 }
 
 /*
+ * What opens the pause menu from a level or the warp corridor: a fresh Escape
+ * (or Start), or the window losing the focus. The edge is always consumed, so
+ * a held Escape is not read again once the menu is open.
+ */
+static int game_wants_pause(game_context_t *game, keys_state_t *keys) {
+    int escape = consume_escape_edge(game, keys);
+
+    return escape || keys->focus_lost;
+}
+
+/*
  * Drives the pause menu one step: navigates, applies the selected row and
  * closes it, on the same button layout wherever it is opened from. is_warp
  * says which frozen scene to redraw behind the box, since it is redrawn in
@@ -1146,6 +1157,7 @@ static void get_keys(keys_state_t* state) {
     state->pick_up = 0;
     state->pick_down = 0;
     state->pick_accept = 0;
+    state->focus_lost = 0;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_KEY_DOWN) {
             int is_repeat = event.key.repeat;
@@ -1202,6 +1214,9 @@ static void get_keys(keys_state_t* state) {
 #endif
         } else if (event.type == SDL_EVENT_QUIT) {
             state->quit = 1;
+        } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+                event.type == SDL_EVENT_WINDOW_MINIMIZED) {
+            state->focus_lost = 1;
         } else {
             gamepad_event(&event, state);
         }
@@ -1794,7 +1809,7 @@ static int game_level_blinking(game_context_t *game, tile_t *map, keys_state_t *
         return G_STATE_QUIT_NOW;
     }
 
-    if (consume_escape_edge(game, keys)) {
+    if (game_wants_pause(game, keys)) {
         g_soundfx->stop(g_soundfx);
         pause_menu_open(game);
         return G_STATE_LEVEL_POPUP;
@@ -1882,7 +1897,7 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
         return G_STATE_QUIT_NOW;
     }
 
-    if (consume_escape_edge(game, keys)) {
+    if (game_wants_pause(game, keys)) {
         g_soundfx->stop(g_soundfx);
         pause_menu_open(game);
         return G_STATE_LEVEL_POPUP;
@@ -2074,7 +2089,7 @@ static int game_warp(game_context_t *game, tile_t *map, keys_state_t *keys) {
         return G_STATE_QUIT_NOW;
     }
 
-    if (consume_escape_edge(game, keys)) {
+    if (game_wants_pause(game, keys)) {
         pause_menu_open(game);
         return G_STATE_WARP_POPUP;
     }

@@ -77,6 +77,12 @@ typedef struct keys_state_struct {
     int32_t pick_up;
     int32_t pick_down;
     int32_t pick_accept;
+    /*
+     * One shot: the window lost the keyboard focus (Cmd+Tab, Alt+Tab, the
+     * Steam button). A level or the warp corridor opens the pause menu on it,
+     * so the game never goes on playing in a window nobody is looking at.
+     */
+    int32_t focus_lost;
 } keys_state_t;
 
 typedef struct game_context_struct {
