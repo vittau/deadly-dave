@@ -53,6 +53,9 @@ feel, with no emulator and nothing to install.
 | Jetpack    | `J`                        | `B`                      |
 | Pause menu | `Escape`                   | `Start`                  |
 
+As in the original, the gun and the jetpack act when their button is let go,
+or every 0.4 seconds while it is held.
+
 `F5` cycles the scaling, and `Cmd`+`Enter` (macOS) or `Alt`+`Enter` toggles full
 screen. `-w` starts windowed and `-l <level>` starts on a given level (1 to 10).
 

@@ -201,9 +201,13 @@ has no pause menu, and skips the blinking start.
 - A demo frame is read only on a step `game_level()` ticks Dave, after the
   scroll check, as the original reads one per pass of its main loop.
 - The original's buttons act on release, or every 30 frames held, through a
-  counter that rests at 30 (`DS:0xac`/`0xad`, code at `0x4948`): that is
-  `demo_button()`. Live play does not use it; the port's fire is still on the
-  press.
+  counter that rests at 30 (`DS:0xac`/`0xad`, code at `0x4948`), and only for
+  a living Dave: that is `demo_button()`. Live play goes through it too, with
+  the counters in `game->fire_button_timer`/`jetpack_button_timer`, fed by
+  the held fire and `jetpack_held` (the pad's `B` included), so the player's
+  fire and jetpack behave as the original's and a recording replays exactly.
+  Do not go back to firing on the press: `keys_state.fire` and `.jetpack` are
+  overwritten by `game_level()` with the counters' one shots.
 - Only demos 3 and 4 are in `g_attract_demos[]`. The port's Dave is a
   reconstruction, not the original's code, and a few pixels of difference
   build up over a demo: in 1, 2 and 5 he ends up walking into a fire the
@@ -211,8 +215,8 @@ has no pause menu, and skips the blinking start.
   by up to 8 frames changes nothing, so it is the physics, not the phase.
 - A development build records a demo with `-record <n>` (and `-l`): the game
   starts on the level with no title, every step's held input is written in the
-  original's format, and the buttons act through `demo_button()` while
-  recording too, so a recording replays exactly on this port. It is written to
+  original's format, and since the buttons act through `demo_button()` in
+  every game, a recording replays exactly on this port. It is written to
   `res/demos/demo<n>.dav` when the game ends. Record with the keyboard: the
   format has a single up, so the pad's climb-only up would replay as a jump.
 

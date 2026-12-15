@@ -89,7 +89,7 @@ typedef struct keys_state_struct {
      */
     int32_t menu_up;
     int32_t menu_down;
-    /* The jetpack key or button held, which only a demo recording reads. */
+    /* The jetpack key or button held, which the original's jetpack button logic reads. */
     int32_t jetpack_held;
     /*
      * One shots for the window, which game.c acts on: Cmd/Alt+Enter toggles
@@ -166,6 +166,14 @@ typedef struct game_context_struct {
 
     /* Last step's dave->on_fire, so the pad rumbles once when he catches fire. */
     int32_t dave_was_on_fire;
+
+    /*
+     * The original's two button counters (DS:0xac and 0xad), which make fire
+     * and the jetpack act when the button is let go, or every 30 steps while
+     * it is held; see demo_button(). They last the whole run, as the original's.
+     */
+    int fire_button_timer;
+    int jetpack_button_timer;
 } game_context_t;
 
 

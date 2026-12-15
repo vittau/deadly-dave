@@ -137,14 +137,11 @@ static const int g_attract_demos[] = { 3, 4 };
 #define ATTRACT_DEMO_COUNT ((int)(sizeof(g_attract_demos) / sizeof(g_attract_demos[0])))
 /*
  * -record (a development build only, see main.c): the number of the demo the
- * next game is recorded into, res/demos/demo<number>.dav, or 0. The buttons'
- * timers are the original's, see game_level().
+ * next game is recorded into, res/demos/demo<number>.dav, or 0.
  */
 static int g_record_number;
 static int g_recording;
 static demo_recorder_t g_recorder;
-static int g_record_fire_timer;
-static int g_record_jetpack_timer;
 /*
  * The original's title waits 200 loops of 6 frames for a key before it plays
  * a demo, one of its frames being one 14 ms step here: about 17 seconds.
@@ -1702,27 +1699,32 @@ static int game_level(game_context_t *game, tile_t *map, keys_state_t *keys) {
         keys->down = input.down;
         keys->fire = input.fire;
         keys->jetpack = input.jetpack;
-    } else if (g_recording) {
+    } else {
         /*
-         * The frame goes in as held, and the buttons act the way the demo
-         * will make them act on playback, so the recording replays exactly.
-         * Up both jumps and climbs in a demo, so it does while recording too.
+         * The player's fire and jetpack buttons work as the original's
+         * (demo_button(): on release, or every 30 steps held, and only for a
+         * living Dave), the same counters a demo goes through, so a recording
+         * replays exactly. A recording takes the frame as held; up both jumps
+         * and climbs in a demo, so it does while recording too.
          */
-        demo_input_t held;
         int alive = !game->dave->on_fire &&
             game->dave->state != DAVE_STATE_BURNING && game->dave->state != DAVE_STATE_DEAD;
 
-        held.left = keys->left;
-        held.right = keys->right;
-        held.up = keys->jump || keys->climb_up;
-        held.down = keys->down;
-        held.fire = keys->fire;
-        held.jetpack = keys->jetpack_held;
-        demo_record_frame(&g_recorder, &held);
-        keys->jump = held.up;
-        keys->climb_up = held.up;
-        keys->fire = demo_button(&g_record_fire_timer, held.fire, alive);
-        keys->jetpack = demo_button(&g_record_jetpack_timer, held.jetpack, alive);
+        if (g_recording) {
+            demo_input_t held;
+
+            held.left = keys->left;
+            held.right = keys->right;
+            held.up = keys->jump || keys->climb_up;
+            held.down = keys->down;
+            held.fire = keys->fire;
+            held.jetpack = keys->jetpack_held;
+            demo_record_frame(&g_recorder, &held);
+            keys->jump = held.up;
+            keys->climb_up = held.up;
+        }
+        keys->fire = demo_button(&game->fire_button_timer, keys->fire, alive);
+        keys->jetpack = demo_button(&game->jetpack_button_timer, keys->jetpack_held, alive);
     }
 
     // Tick dave, monsters, and all block tiles in map
@@ -2755,14 +2757,15 @@ static int gameloop(int starting_level, int demo_number) {
     } else if (g_record_number > 0) {
         if (demo_record_start(&g_recorder, starting_level) == 0) {
             g_recording = 1;
-            g_record_fire_timer = DEMO_BUTTON_REST;
-            g_record_jetpack_timer = DEMO_BUTTON_REST;
         }
     }
 
     game = calloc(1, sizeof(game_context_t));
     init_game(game);
     game->level = starting_level;
+    /* The original's button counters rest at 30 (see demo_button()). */
+    game->fire_button_timer = DEMO_BUTTON_REST;
+    game->jetpack_button_timer = DEMO_BUTTON_REST;
 
     /*
      * Escape (or gamepad Start) is what leaves the title screen, and the same
