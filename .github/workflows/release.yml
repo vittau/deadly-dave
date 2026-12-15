@@ -13,8 +13,16 @@ permissions:
 
 jobs:
   linux:
-    name: Linux (x86_64)
-    runs-on: ubuntu-22.04
+    name: Linux (${{ matrix.arch }})
+    # Both on 22.04, so the binaries ask for no newer glibc than 2.35.
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
 
@@ -27,7 +35,7 @@ jobs:
             libxfixes-dev libxss-dev libxtst-dev libxkbcommon-dev \
             libwayland-dev wayland-protocols libdecor-0-dev \
             libasound2-dev libpulse-dev libdbus-1-dev libudev-dev \
-            libdrm-dev libgbm-dev libegl1-mesa-dev
+            libdrm-dev libgbm-dev libegl1-mesa-dev file
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -41,13 +49,19 @@ jobs:
           cp deadly-dave dist/deadly-dave/
           cp -R res dist/deadly-dave/res
           cp assets/icon.png dist/deadly-dave/icon.png
+          cp assets/deadly-dave.desktop dist/deadly-dave/deadly-dave.desktop
           rm -rf dist/deadly-dave/res/screenshots
-          tar -C dist -czf deadly-dave-linux-x86_64.tar.gz deadly-dave
+          tar -C dist -czf deadly-dave-linux-${{ matrix.arch }}.tar.gz deadly-dave
+
+      - name: Package the AppImage
+        run: sh scripts/package-linux-appimage.sh deadly-dave ${{ matrix.arch }} deadly-dave-linux-${{ matrix.arch }}.AppImage
 
       - uses: actions/upload-artifact@v7
         with:
-          name: linux
-          path: deadly-dave-linux-x86_64.tar.gz
+          name: linux-${{ matrix.arch }}
+          path: |
+            deadly-dave-linux-${{ matrix.arch }}.tar.gz
+            deadly-dave-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: error
 
   windows:

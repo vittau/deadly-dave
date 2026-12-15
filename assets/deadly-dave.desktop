@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Deadly Dave
+GenericName=Platform game
+Comment=An open source reimplementation of Dangerous Dave
+Exec=deadly-dave
+Icon=deadly-dave
+Terminal=false
+Categories=Game;ArcadeGame;
